@@ -135,16 +135,18 @@ function km(a, b, c, d) {
 }
 
 /* ---------- home ---------- */
+const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
 function renderHome() {
   const r = $('#resume');
   if (round) {
     const played = Object.values(round.holes).filter(h => h.score).length;
-    r.innerHTML = '<div class="resume"><p><b>' + esc(round.courseName) + '</b><br>' + played + ' holes scored</p><button class="btn" id="resumeBtn">Continue round</button></div>';
+    r.innerHTML = '<div class="resume"><p><b>' + esc(round.courseName) + '</b><br>' + plural(played, 'hole') + ' scored</p><button class="btn" id="resumeBtn">Continue round</button><button class="btn quiet" id="cancelBtn">Cancel round</button></div>';
     $('#resumeBtn').onclick = () => openPlay(round.courseId, round.holeIdx || 0);
+    $('#cancelBtn').onclick = () => confirmCancel(closeSheet);
   } else r.innerHTML = '';
   const s = $('#saved');
   if (!courseIndex.length) { s.innerHTML = '<li><p class="status">Courses you download stay on your phone for rounds without signal.</p></li>'; return; }
-  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + c.holes + ' holes mapped</small></span>' + CHEV + '</button></li>').join('');
+  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + plural(c.holes, 'hole') + ' mapped</small></span>' + CHEV + '</button></li>').join('');
   s.querySelectorAll('button').forEach(b => b.onclick = () => startRound(courseIndex[+b.dataset.i].id));
 }
 function renderResults(list) {
@@ -214,7 +216,7 @@ async function download(item) {
       status(item.name + ' is downloaded but has no hole lines mapped in OpenStreetMap, so the caddie cannot read it. Greens: ' + (c.green || 0) + '. You can add holes at openstreetmap.org.', true);
       renderHome(); return;
     }
-    status(prepared.holes.length + ' holes, ' + (c.green || 0) + ' greens, ' + (c.bunker || 0) + ' bunkers, ' + ((c.water || 0) + (c.stream || 0)) + ' water features.');
+    status([plural(prepared.holes.length, 'hole'), plural(c.green || 0, 'green'), plural(c.bunker || 0, 'bunker'), plural((c.water || 0) + (c.stream || 0), 'water feature')].join(', ') + '.');
     renderHome();
     startRound(rec.id);
   } catch (err) { status(err.message || 'Download failed.', true); }
@@ -223,8 +225,9 @@ async function download(item) {
 /* ---------- round lifecycle ---------- */
 function startRound(courseId) {
   if (round && round.courseId !== courseId) {
-    openSheet('<h3>Round in progress</h3><p>You have an unfinished round at ' + esc(round.courseName) + '.</p><button class="btn primary" id="sv">Finish it and start here</button><div style="height:8px"></div><button class="btn quiet" id="cn">Keep playing that round</button>', b => {
+    openSheet('<h3>Round in progress</h3><p>You have an unfinished round at ' + esc(round.courseName) + '.</p><button class="btn primary" id="sv">Finish it and start here</button><div style="height:8px"></div><button class="btn quiet" id="cn">Keep playing that round</button><div style="height:8px"></div><button class="btn danger" id="dl">Cancel that round and start here</button>', b => {
       b.querySelector('#sv').onclick = () => { finishRound(true); closeSheet(); startRound(courseId); };
+      b.querySelector('#dl').onclick = () => confirmCancel(() => startRound(courseId), () => startRound(courseId));
       b.querySelector('#cn').onclick = () => { closeSheet(); openPlay(round.courseId, round.holeIdx || 0); };
     });
     return;
@@ -251,6 +254,19 @@ function finishRound(silent) {
   rounds.unshift(round); store.set('cad.rounds', rounds);
   const done = round; round = null; store.del('cad.round');
   if (!silent) { show('history'); showRoundSummary(done); }
+}
+/* delete the round in progress without saving it, after a check; onKeep runs if the golfer keeps it */
+function confirmCancel(onKeep, afterDelete) {
+  if (!round) return;
+  const n = Object.values(round.holes).filter(h => h.score).length, shots = Object.values(round.holes).reduce((a, h) => a + h.shots.length, 0);
+  const what = n || shots ? 'The ' + (n ? n + (n === 1 ? ' hole' : ' holes') + ' you scored' : '') + (n && shots ? ' and ' : '') + (shots ? shots + (shots === 1 ? ' logged shot' : ' logged shots') : '') + ' will be deleted.' : 'Nothing has been scored yet.';
+  openSheet('<h3>Cancel this round?</h3><p>' + esc(round.courseName) + '. ' + what + ' The round will not count in your stats. This cannot be undone.</p><div class="sheet-actions"><button class="btn quiet" id="keep">Keep round</button><button class="btn danger" id="del">Delete round</button></div>', b => {
+    b.querySelector('#keep').onclick = () => { closeSheet(); if (onKeep) onKeep(); };
+    b.querySelector('#del').onclick = () => {
+      closeSheet(); round = null; store.del('cad.round');
+      if (afterDelete) afterDelete(); else { show('home'); toast('Round deleted.'); }
+    };
+  });
 }
 const hole = () => C.holes[holeIdx];
 function holeState(i) {
@@ -1062,8 +1078,9 @@ function cardHtml(r, course, cur) {
 function openCard() {
   if (!round) return;
   const t = roundTotals(round, C);
-  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div class="sheet-actions"><button class="btn quiet" id="leave">Leave round</button><button class="btn primary" id="fin">Finish round</button></div>', b => {
+  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div class="sheet-actions"><button class="btn quiet" id="leave">Leave round</button><button class="btn primary" id="fin">Finish round</button><button class="btn danger wide" id="cancel">Cancel round</button></div>', b => {
     b.querySelectorAll('tr[data-h]').forEach(x => x.onclick = () => { closeSheet(); goHole(+x.dataset.h); });
+    b.querySelector('#cancel').onclick = () => confirmCancel(openCard);
     b.querySelector('#fin').onclick = () => { closeSheet(); finishRound(false); };
     b.querySelector('#leave').onclick = () => { closeSheet(); show('home'); }; /* the round stays in progress */
   }, 'course');
