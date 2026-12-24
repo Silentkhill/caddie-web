@@ -513,11 +513,22 @@ function boxHits(b, ob) {
   if (ob.pts) return ob.pts.some(p => p[0] > b.x0 - ob.pad && p[0] < b.x1 + ob.pad && p[1] > b.y0 - ob.pad && p[1] < b.y1 + ob.pad);
   return b.x0 < ob.x1 && b.x1 > ob.x0 && b.y0 < ob.y1 && b.y1 > ob.y0;
 }
-/* Try the preferred side, then the other. Returns null when both collide, and the label is dropped (DESIGN.md R9 rules). */
-function placeLabel(m, s, size, side, gap, obstacles, inView) {
+/* Labels slide away from the shot pattern oval in 4 px steps, up to 24 px, before they try the other side (DESIGN.md V1-4). */
+const LABEL_SLIDE = { step: 4, max: 24 };
+/* Try the preferred side, then the other. While a label only touches obstacles it can move away from (the oval's edge, marked soft,
+   or the aim marker, marked away, when the label is on the far side of it), it slides outward on the same side.
+   Any other obstacle (pin, golfer, another mark or label) sends it straight to the other side, so a label never touches one.
+   Returns null when both sides fail, and the label is dropped (DESIGN.md "Distance markers and labels", V1-4). u is metres per screen px. */
+function placeLabel(m, s, size, side, gap, obstacles, inView, u) {
   for (const sd of [side, -side]) {
-    const b = labelBox(m, s, size, sd, gap);
-    if (inView(b) && !obstacles.some(ob => boxHits(b, ob))) return b;
+    const canSlide = ob => ob.soft || (ob.away && sd * (ob.x - m[0]) <= 2 * u);
+    for (let i = 0; i * LABEL_SLIDE.step <= LABEL_SLIDE.max; i++) {
+      const b = labelBox(m, s, size, sd, gap + i * LABEL_SLIDE.step * u);
+      if (!inView(b)) break;
+      const hits = obstacles.filter(ob => boxHits(b, ob));
+      if (!hits.length) return b;
+      if (!hits.every(canSlide)) break;
+    }
   }
   return null;
 }
@@ -576,14 +587,42 @@ function drawMap(h, O, oMode) {
     markerPoints(h, pin, [100, 150, 200, 250]).forEach(mk => {
       if (mk.s < 20 || mk.y > dGolfer - 5) return; /* on the tee box, behind the golfer or a step ahead */
       const m = frame.to(mk.at.p);
-      /* Skip a marker off the map, or one that would sit half under the golfer, the aim marker or the spot target. */
+      /* Skip a marker off the map, under the golfer or the target point, or hidden under the aim ring (within 9 px of the aim point, V1-4). */
       const near = (c, r) => c && Math.hypot(m[0] - c[0], m[1] - c[1]) < r * u;
-      if (!inBox(m, 0) || near(g, 20) || near(A, 15) || near(t, 16)) return;
+      if (!inBox(m, 0) || near(g, 20) || near(A, 9) || near(t, 16)) return;
       const q = frame.to(E.add(mk.at.p, mk.at.dir)), d = E.unit(E.sub(q, m));
       marks.push({ y: mk.y, m, d });
     });
   }
+  /* Tracked shots and the oval's edge are obstacles for the labels, so work them out before placing labels. */
+  const hs = round && round.holes[holeIdx];
+  const placed = hs ? hs.shots.filter(s => s.lat != null) : [];
+  const shotPts = placed.map(s => frame.to(C.proj.xy(s.lat, s.lon)));
+  const ovalEdge = aim ? aim.edge.map(frame.to) : null;
+  /* Small oval (V1-4): under 14 px short radius on screen, the aim marker is its centre dot only, so ring and dashes do not merge. */
+  const aimDotOnly = aim && Math.min(aim.rx, aim.ry) * vb.pxm < 14;
+  /* Marker labels: beside the marker, away from the aim point, sliding outward off the oval and the aim marker;
+     the pin, golfer and other marks send a label to the other side. A mark whose label is dropped is not drawn (V1-4). */
+  const obstacles = [{ x: pp[0], y: pp[1], r: 5 * u }, { x0: pp[0] - 3 * u, y0: pp[1] - 25 * u, x1: pp[0] + 15 * u, y1: pp[1] + 2 * u }, { x: g[0], y: g[1], r: 11.5 * u }];
+  /* The aim marker: its ring with 2 px to spare, or its centre dot on a small oval. Sliding outward moves a label away from it. */
+  if (A) obstacles.push({ x: A[0], y: A[1], r: (aimDotOnly ? 5 : 11.5) * u, away: true });
+  if (ovalEdge) obstacles.push({ pts: ovalEdge, pad: 2 * u, soft: true });
+  if (t) obstacles.push({ x: t[0], y: t[1], r: 11 * u });
+  shotPts.forEach(s => obstacles.push({ x: s[0], y: s[1], r: 6 * u }));
+  marks.forEach(k => { k.ob = { x: k.m[0], y: k.m[1], r: 7 * u }; obstacles.push(k.ob); });
+  const visBottom = vb.y + vb.fitH * u;
+  const inView = b => b.x0 > vb.x + 4 * u && b.x1 < vb.x + vb.w - 4 * u && b.y0 > vb.y + 4 * u && b.y1 < visBottom - 4 * u
+    && !(b.x0 < vb.x + MAP_TOOLS.w * u && b.y1 > vb.y + vb.h - MAP_TOOLS.h * u)
+    && !(b.x1 > vb.x + vb.w - MAP_CREDIT.w * u && b.y1 > vb.y + vb.h - MAP_CREDIT.h * u);
+  const fs = 15 * u;
   marks.forEach(k => {
+    const side = A && Math.abs(A[0] - k.m[0]) > 2 * u ? (A[0] > k.m[0] ? -1 : 1) : 1;
+    k.b = placeLabel(k.m, k.y, fs, side, 10 * u, obstacles, inView, u);
+    if (k.b) obstacles.push(k.b);
+    else obstacles.splice(obstacles.indexOf(k.ob), 1);
+  });
+  marks.forEach(k => {
+    if (!k.b) return;
     if (k.y === 250) {
       const n = [-k.d[1] * 6 * u, k.d[0] * 6 * u], a = [k.m[0] - n[0], k.m[1] - n[1]], b = [k.m[0] + n[0], k.m[1] + n[1]];
       out += seg(a, b, 'stroke="' + HALO + '" stroke-width="' + px(4) + '" stroke-linecap="round"') + seg(a, b, 'stroke="#fff" stroke-width="' + px(2) + '" stroke-linecap="round"');
@@ -600,48 +639,26 @@ function drawMap(h, O, oMode) {
     });
   }
   /* tracked shots */
-  const hs = round && round.holes[holeIdx];
-  const placed = hs ? hs.shots.filter(s => s.lat != null) : [];
-  const shotPts = placed.map(s => frame.to(C.proj.xy(s.lat, s.lon)));
   if (placed.length) {
     if (placed.length > 1) out += '<path d="' + linePath(placed.map(s => C.proj.xy(s.lat, s.lon))) + '" fill="none" stroke="#fff" stroke-width="' + px(1.5) + '"/>';
     shotPts.forEach(s => { out += circ(s, 4 * u, 'fill="#fff" stroke="' + INK + '" stroke-width="' + px(1.5) + '"'); });
   }
   /* caddie plan: aim line, shot pattern oval and aim marker, each yellow mark over a dark halo */
-  let ovalEdge = null;
   if (aim) {
-    const dx = A[0] - g[0], dy = A[1] - g[1], dl = Math.hypot(dx, dy) || 1;
-    if (dl > 9 * u) {
-      const end = [A[0] - dx / dl * 7 * u, A[1] - dy / dl * 7 * u];
+    const dx = A[0] - g[0], dy = A[1] - g[1], dl = Math.hypot(dx, dy) || 1, ringR = aimDotOnly ? 3 : 7;
+    if (dl > (ringR + 2) * u) {
+      const end = [A[0] - dx / dl * ringR * u, A[1] - dy / dl * ringR * u];
       out += seg(g, end, 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(g, end, 'stroke="' + ACC + '" stroke-width="' + px(2) + '"');
     }
     const ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
     const ell = '<ellipse cx="' + n1(A[0]) + '" cy="' + n1(A[1]) + '" rx="' + n1(aim.rx) + '" ry="' + n1(aim.ry) + '" transform="rotate(' + n1(ang) + ' ' + n1(A[0]) + ' ' + n1(A[1]) + ')" ';
     out += ell + 'fill="var(--map-oval-fill)" stroke="' + HALO + '" stroke-width="' + px(4) + '"/>';
     out += ell + 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>';
-    out += circ(A, 7 * u, 'fill="none" stroke="' + HALO + '" stroke-width="' + px(4.5) + '"') + circ(A, 7 * u, 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2.5) + '"');
+    if (!aimDotOnly) out += circ(A, 7 * u, 'fill="none" stroke="' + HALO + '" stroke-width="' + px(4.5) + '"') + circ(A, 7 * u, 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2.5) + '"');
     out += circ(A, 3 * u, 'fill="' + HALO + '"') + circ(A, 2 * u, 'fill="' + ACC + '"');
-    ovalEdge = aim.edge.map(frame.to);
   }
-  /* marker labels: beside the marker, away from the aim point, moved or dropped when they would touch a mark */
-  const obstacles = [{ x: pp[0], y: pp[1], r: 5 * u }, { x0: pp[0] - 3 * u, y0: pp[1] - 25 * u, x1: pp[0] + 15 * u, y1: pp[1] + 2 * u }, { x: g[0], y: g[1], r: 11.5 * u }];
-  if (A) obstacles.push({ x: A[0], y: A[1], r: 11.5 * u });
-  if (ovalEdge) obstacles.push({ pts: ovalEdge, pad: 2 * u });
-  if (t) obstacles.push({ x: t[0], y: t[1], r: 11 * u });
-  shotPts.forEach(s => obstacles.push({ x: s[0], y: s[1], r: 6 * u }));
-  marks.forEach(k => obstacles.push({ x: k.m[0], y: k.m[1], r: 7 * u }));
-  const visBottom = vb.y + vb.fitH * u;
-  const inView = b => b.x0 > vb.x + 4 * u && b.x1 < vb.x + vb.w - 4 * u && b.y0 > vb.y + 4 * u && b.y1 < visBottom - 4 * u
-    && !(b.x0 < vb.x + MAP_TOOLS.w * u && b.y1 > vb.y + vb.h - MAP_TOOLS.h * u)
-    && !(b.x1 > vb.x + vb.w - MAP_CREDIT.w * u && b.y1 > vb.y + vb.h - MAP_CREDIT.h * u);
-  const fs = 15 * u;
-  marks.forEach(k => {
-    const side = A && Math.abs(A[0] - k.m[0]) > 2 * u ? (A[0] > k.m[0] ? -1 : 1) : 1;
-    const b = placeLabel(k.m, k.y, fs, side, 10 * u, obstacles, inView);
-    if (!b) return;
-    out += txt(b.x, b.y, k.y, fs, b.anchor);
-    obstacles.push(b);
-  });
+  /* marker labels, drawn after the oval so it never hides a number */
+  marks.forEach(k => { if (k.b) out += txt(k.b.x, k.b.y, k.y, fs, k.b.anchor); });
   /* pin: white staff with a halo, red flag, white cup */
   const top = [pp[0], pp[1] - 22 * u];
   out += seg(pp, [top[0], top[1] - 0.5 * u], 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(pp, top, 'stroke="#fff" stroke-width="' + px(2) + '"')
@@ -656,7 +673,7 @@ function drawMap(h, O, oMode) {
     const fs2 = 17 * u;
     [[g, t, d1], [t, pp, d2]].forEach(([a, b, d]) => {
       const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      const lb = placeLabel(mid, d, fs2, 1, 8 * u, obstacles, () => true);
+      const lb = placeLabel(mid, d, fs2, 1, 8 * u, obstacles, () => true, u);
       if (lb) { out += txt(lb.x, lb.y, d, fs2, lb.anchor); obstacles.push(lb); }
     });
   }
