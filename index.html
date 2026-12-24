@@ -178,6 +178,22 @@ td:first-child, th:first-child { text-align: left; }
 .timer.up { color: var(--danger); }
 .steps { padding-left: 22px; margin: 18px 0; } .steps li { margin-bottom: 10px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .sheet { transition: none; } }
+
+/* Map token block, owned by course-cartographer. Values from DESIGN.md "Map colours"; drawMap in app.js reads them. */
+:root {
+  --map-rough: #6B8C4F; --map-fairway: #A6C76F; --map-mow: rgba(255,255,255,.07); --map-green: #C8E79A; --map-fringe: #6E9A4A;
+  --map-tee: #B4D27E; --map-sand: #F1E7C6; --map-sand-edge: #8A7440; --map-water: #235B88; --map-water-edge: rgba(255,255,255,.45);
+  --map-woods: #34522F; --map-path: #DAD4C2; --map-line: rgba(255,255,255,.55); --map-ink: #0E1511; --map-halo: rgba(14,21,17,.55);
+  --map-label: #FFFFFF; --map-pin: #B8241A; --map-oval-fill: rgba(242,193,46,.18);
+  --marker-100: #D7372B; --marker-150: #FFFFFF; --marker-200: #2F6FD0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --map-rough: #4A673A; --map-fairway: #789A50; --map-mow: rgba(255,255,255,.05); --map-green: #9EC474; --map-fringe: #557D3B;
+    --map-tee: #86A85C; --map-sand: #CDBF96; --map-sand-edge: #6E5E36; --map-water: #1D4A6E; --map-woods: #263B22; --map-path: #9F9A8B;
+  }
+}
+/* End of the map token block. */
 </style>
 </head>
 <body>
