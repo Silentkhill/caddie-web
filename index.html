@@ -115,17 +115,21 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .yfb > div { display: flex; align-items: baseline; gap: var(--space-2); line-height: 1.1; }
 .yfb b { font-family: var(--font-num); font-weight: 700; font-size: var(--fs-num); color: var(--ink); line-height: 1; }
 .yfb [hidden] { display: none; }
-.gps { margin-left: auto; align-self: flex-start; text-align: right; font-size: var(--fs-small); line-height: 1.2; color: var(--muted); max-width: 38%; }
+.gpsbox { margin-left: auto; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 45%; }
+.gps { text-align: right; font-size: var(--fs-small); line-height: 1.2; color: var(--muted); }
+.wx { font-size: var(--fs-small); line-height: 1.2; color: var(--muted); white-space: nowrap; }
+.wx[hidden] { display: none; }
 .gps.chip { white-space: nowrap;  background: var(--accent); color: var(--on-accent); border-radius: var(--radius-s); padding: 2px 6px; font-weight: 600; }
-.cad-main { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 60px; text-align: left; margin: var(--space-3) 0; }
+.cad-main { display: flex; align-items: center; gap: var(--space-3); width: 100%; height: 52px; text-align: left; margin: var(--space-3) 0; }
 .cad-main[hidden] { display: none; }
 .cad-hint span { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
 .cad-hint .btn { min-width: var(--tap-min); }
 .mapwrap-sheet .mapbtns { visibility: hidden; }
 .cad-club { font-family: var(--font-num); font-weight: 800; font-size: var(--fs-club); line-height: .95; min-width: 0; flex: none; max-width: 42%; }
 .cad-club small { display: block; font-family: var(--font-ui); font-weight: 400; font-size: var(--fs-small); color: var(--muted); margin-top: var(--space-1); }
-.cad-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 1.3; }
-.cad-text .note { display: block; color: var(--muted); }
+.cad-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 24px; height: 48px; overflow: hidden; }
+.cad-text .ln { display: block; white-space: nowrap; overflow: hidden; }
+.cad-text .note { color: var(--muted); }
 .actions { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: var(--space-2); }
 .actions .btn { min-height: var(--tap-primary); padding: 0 var(--space-2); }
 
@@ -296,7 +300,7 @@ td:first-child, th:first-child { text-align: left; }
       <div class="yrow" aria-live="polite">
         <div class="yc" id="yC">–</div>
         <div class="yfb"><div><span id="yL1">Back</span><b id="yV1">–</b></div><div id="yR2"><span id="yL2">Front</span><b id="yV2">–</b></div></div>
-        <div class="gps" id="gps">Starting GPS</div>
+        <div class="gpsbox"><div class="gps" id="gps">Starting GPS</div><div class="wx" id="wx" hidden>No weather data</div></div>
       </div>
       <button class="cad-main" id="cadMain" aria-label="Caddie details">
         <div class="cad-club" id="cadClub">…</div>

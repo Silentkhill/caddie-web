@@ -48,16 +48,21 @@ const env = { wind: null, tempC: null, elev: {}, weatherAt: 0 };
 let toastTimer = null, toastPending = null;
 const sheetOpen = () => $('#sheet').classList.contains('on');
 function toastOff() { clearTimeout(toastTimer); toastPending = null; $('#toast').classList.remove('on'); }
+/* the toast covers the club and advice row exactly: same top edge, same bottom edge */
+function dockToast() {
+  const t = $('#toast');
+  if ($('#play').classList.contains('on')) {
+    const r = ($('#cadMain').hidden ? $('#cadHint') : $('#cadMain')).getBoundingClientRect();
+    t.style.bottom = Math.max(0, innerHeight - r.bottom) + 'px'; t.style.minHeight = Math.round(r.height) + 'px'; t.style.maxHeight = Math.round(r.height) + 'px'; t.style.paddingTop = t.style.paddingBottom = '0';
+  } else { t.style.bottom = ''; t.style.minHeight = ''; t.style.maxHeight = ''; t.style.paddingTop = t.style.paddingBottom = ''; }
+}
 function toast(msg, action) {
   if (sheetOpen()) { toastPending = [msg, action]; return; } /* never above a sheet: shown when it closes */
   const t = $('#toast');
   t.innerHTML = '<span>' + esc(msg) + '</span>' + (action ? '<button>' + esc(action.label) + '</button>' : '');
   if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('on'); };
   /* on the play screen the toast docks over the club and advice row, elsewhere it sits at the bottom */
-  if ($('#play').classList.contains('on')) {
-    const r = ($('#cadMain').hidden ? $('#cadHint') : $('#cadMain')).getBoundingClientRect();
-    t.style.bottom = Math.max(0, innerHeight - r.bottom) + 'px'; t.style.minHeight = Math.max(56, Math.round(r.height)) + 'px';
-  } else { t.style.bottom = ''; t.style.minHeight = ''; }
+  dockToast();
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), action ? 6000 : 3000);
@@ -751,11 +756,47 @@ function sideWords(la, al) {
   if (Math.abs(al) >= 3) parts.push(Math.abs(al) + ' yd ' + (al < 0 ? 'short' : 'long'));
   return parts;
 }
+/* one short note for the panel: kind and side, water first, one line at SE width (about 24 characters) */
 function noteLine(notes) {
   if (!notes || !notes.length) return '';
-  const w = notes.filter(n => n.label === 'Water');
-  const n = (w.length ? w : notes).slice(0, 2).map(x => x.label + ' ' + x.side);
-  return n.join(', ');
+  const kinds = [];
+  for (const k of ['Water', 'Bunker']) {
+    const list = notes.filter(n => n.label === k);
+    if (!list.length) continue;
+    const word = k.toLowerCase();
+    let text;
+    if (list.length === 1) text = word + ' ' + list[0].side;
+    else {
+      const toks = [];
+      list.forEach(n => n.side.split(' ').forEach(t => { if (t !== 'beside' && !toks.includes(t)) toks.push(t); }));
+      const both = toks.includes('left') && toks.includes('right');
+      const rest = toks.filter(t => t !== 'left' && t !== 'right');
+      text = word + 's ' + (both ? (rest.length ? rest.join(' ') + ' and both sides' : 'both sides') : toks.length ? toks.join(' and ') : 'around');
+    }
+    kinds.push(text);
+  }
+  let line = kinds.join(', ');
+  if (line.length > 24) line = kinds[0];
+  if (line.length > 24) { const n = notes[0]; line = n.label.toLowerCase() + ' ' + n.side; }
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+/* probability wording that stays true to the engine's numbers */
+function tens(p) { return Math.round(p * 10); }
+function whyText(B, flag) {
+  let t = 'The yellow oval holds about 9 of your 10 shots from here.';
+  if (flag) {
+    const diff = flag.e - B.e;
+    if (diff >= 0.02) { const nn = 1 / diff; t += ' Aiming here saves about 1 shot in ' + (nn >= 10 ? Math.round(nn / 5) * 5 : Math.max(2, Math.round(nn))) + ' over aiming at the flag.'; }
+    else t += ' Aiming here and at the flag score about the same; this aim keeps more balls on the green.';
+  }
+  const g = tens(B.pGreen);
+  t += g >= 10 ? ' Nearly all finish on the green.' : g <= 0 ? ' Few finish on the green.' : ' About ' + g + ' in 10 finish on the green.';
+  const bits = [];
+  const bad = (p, name) => { if (p < 0.005) return; const n = tens(p); bits.push(n >= 1 ? 'about ' + n + ' in 10 in ' + name : 'fewer than 1 in 10 in ' + name); };
+  bad(B.pSand, 'sand'); bad(B.pWet, 'water or out of bounds');
+  if (!bits.length) t += ' No sand or water in range.';
+  else t += ' ' + bits.join(', ').replace(/^./, c => c.toUpperCase()) + '.';
+  return t;
 }
 function plData(pl, e) {
   const wind = !!(e && e.wind), temp = !!(e && e.tempC != null), elev = !!(e && e.elevO != null && e.elevT != null);
@@ -763,29 +804,32 @@ function plData(pl, e) {
 }
 function renderCaddie(O) {
   const clubEl = $('#cadClub'), textEl = $('#cadText');
+  const two = (l1, l2) => { textEl.innerHTML = '<span class="ln">' + esc(l1) + '</span>' + (l2 ? '<span class="ln note">' + esc(l2) + '</span>' : ''); };
+  $('#wx').hidden = true;
   const r = planRes;
-  if (!r) { clubEl.textContent = '…'; textEl.textContent = 'Reading the hole'; return; }
-  if (r.kind === 'error') { clubEl.textContent = '?'; textEl.textContent = 'Caddie error: ' + r.msg; return; }
-  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; textEl.textContent = 'Firm enough to finish past the hole.'; return; }
-  if (r.kind === 'none') { clubEl.textContent = '–'; textEl.textContent = 'No shot found from here. Check your bag distances.'; return; }
+  if (!r) { clubEl.textContent = '…'; two('Reading the hole'); return; }
+  if (r.kind === 'error') { clubEl.textContent = '?'; two('Caddie error', r.msg); return; }
+  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; two('Finish past the hole.'); dockToast(); return; }
+  if (r.kind === 'none') { clubEl.textContent = '–'; two('No shot found from here.', 'Check your bag distances.'); return; }
   const B = r.best;
   if (r.kind === 'approach') {
     const name = (r.partial ? 'Soft ' : '') + r.club.name;
     const dat = plData(B.pl, envFor(O, pinOf()));
-    const sub = !settings.playsLike ? 'to ' + Math.round(B.pl.raw) : dat.any ? 'plays ' + Math.round(B.pl.plays) : 'no weather data';
+    const sub = dat.any && settings.playsLike ? 'plays ' + Math.round(B.pl.plays) : 'to ' + Math.round(B.pl.raw);
     clubEl.innerHTML = esc(name) + '<small>' + sub + '</small>';
+    $('#wx').hidden = !(settings.playsLike && !dat.any);
     const sw = sideWords(B.la, B.al);
-    let line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? 'Aim ' + sw[0] + ' of the flag.' : 'Aim ' + sw.join(', ') + '.';
-    const nl = noteLine(r.notes);
-    textEl.innerHTML = esc(line) + (nl ? '<span class="note">' + esc(nl) + '</span>' : '');
+    const line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? sw[0] + ' of the flag.' : sw.join(', ') + '.';
+    two(line, noteLine(r.notes));
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const la = B.la;
-    const line = Math.abs(la) < 3 ? 'Aim down the centre line.' : 'Aim ' + Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + '.';
+    const line = Math.abs(la) < 3 ? 'Down the centre line.' : Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + ' of centre.';
     let note = '';
-    if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest fairway ' + r.window.from + ' to ' + r.window.to + ' yd';
-    textEl.innerHTML = esc(line) + (note ? '<span class="note">' + esc(note) + '</span>' : '');
+    if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest ' + r.window.from + ' to ' + r.window.to + ' yd';
+    two(line, note);
   }
+  dockToast();
 }
 $('#cadMain').onclick = () => {
   const r = planRes;
@@ -811,7 +855,7 @@ $('#cadMain').onclick = () => {
     html += '</dd>';
     const sw = sideWords(B.la, B.al);
     html += '<dt>Aim</dt><dd>' + (sw.length ? sw.join(' and ') + ' of the flag' : 'At the flag') + (Math.abs(pl.drift) >= 2 ? '. Includes ' + Math.abs(Math.round(pl.drift)) + ' yd of wind drift to the ' + (pl.drift > 0 ? 'right' : 'left') : '') + '.</dd>';
-    html += '<dt>Why</dt><dd>Your shot pattern from here (the yellow oval holds about 9 of 10 shots) averages ' + B.e.toFixed(2) + ' strokes to hole out.' + (r.flag ? ' Aiming at the flag averages ' + r.flag.e.toFixed(2) + '.' : '') + ' Green ' + Math.round(B.pGreen * 100) + '%, sand ' + Math.round(B.pSand * 100) + '%, water or out ' + Math.round(B.pWet * 100) + '%.</dd>';
+    html += '<dt>Why</dt><dd>' + whyText(B, r.flag) + '</dd>';
   } else {
     html += '<dt>Plan</dt><dd>Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in. Averages ' + B.e.toFixed(2) + ' strokes for the hole from here.</dd>';
     html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Trouble</th><th>Avg</th></tr>' + r.byClub.map(c => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + c.e.toFixed(2) + '</td></tr>').join('') + '</table></dd>';
@@ -1187,7 +1231,7 @@ function renderSession() {
     html += '<div class="stepper"><span>' + esc(d.score.label) + '<small class="fine" style="display:block">Target ' + d.score.target + (prev != null ? ', last time ' + prev : '') + '</small></span><div class="ctl"><button data-sc="-1" aria-label="Lower score">−</button><span class="val">' + v + '</span><button data-sc="1" aria-label="Higher score">+</button></div></div>';
     if (sc == null) html += '<p class="fine">Adjust the number to record your score. It saves when you move on.</p>';
   }
-  html += '<div class="row" style="margin-top:18px">' + (sess.i > 0 ? '<button class="btn quiet" id="sprev">Previous</button>' : '') + '<button class="btn primary" id="snext">' + (sess.i === n - 1 ? 'Finish session' : 'Next drill') + '</button></div>';
+  html += '<div class="row" style="margin-top:18px">' + (sess.i > 0 ? '<button class="btn quiet" id="sprev">Previous</button>' : '') + '<button class="btn ' + (sess.i === n - 1 ? 'primary' : 'quiet') + '" id="snext">' + (sess.i === n - 1 ? 'Finish session' : 'Next drill') + '</button></div>';
   const b = $('#sessionBody');
   b.innerHTML = html;
   b.querySelector('#tgo').onclick = () => { sess.running = !sess.running; tick(); renderSession(); };
