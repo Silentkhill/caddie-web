@@ -52,6 +52,9 @@ const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']]].co
       { const [tl, tn] = holeAt(1, 0.02); await ctx.setGeolocation({ latitude: tl, longitude: tn, accuracy: 4 }); }
       await page.evaluate(() => { closeSheet(); goHole(1); });
       await shot('06-play-tee');
+      await page.evaluate(() => { document.getElementById('cadMain').click(); });
+      await shot('06t-tee-detail');
+      await page.evaluate(() => closeSheet());
       /* walk onto the next tee while hole 2 is unscored: the app offers to score the hole */
       { const [tl, tn] = holeAt(2, 0.01); await ctx.setGeolocation({ latitude: tl, longitude: tn, accuracy: 4 }); }
       await shot('06a-toast');
@@ -64,6 +67,10 @@ const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']]].co
       /* tap the map with no tool on: a target point, distance to it and on to the pin */
       { const box = await page.locator('#map').boundingBox(); await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5); }
       await shot('06e-target');
+      /* walk onto the hole 3 green: the caddie switches to putting */
+      { const [gl, gn] = holeAt(2, 0.99); await ctx.setGeolocation({ latitude: gl, longitude: gn, accuracy: 4 }); }
+      await page.evaluate(() => { target = null; renderPlay(); }); /* clear the target from 06e */
+      await shot('06p-putt');
       await page.evaluate(() => { openCard(); });
       await shot('07-scorecard');
       await page.evaluate(() => { closeSheet(); show('game'); });
