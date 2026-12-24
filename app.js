@@ -515,8 +515,33 @@ function boxHits(b, ob) {
     const cx = Math.max(b.x0, Math.min(ob.x, b.x1)), cy = Math.max(b.y0, Math.min(ob.y, b.y1));
     return (cx - ob.x) * (cx - ob.x) + (cy - ob.y) * (cy - ob.y) < ob.r * ob.r;
   }
-  if (ob.pts) return ob.pts.some(p => p[0] > b.x0 - ob.pad && p[0] < b.x1 + ob.pad && p[1] > b.y0 - ob.pad && p[1] < b.y1 + ob.pad);
+  if (ob.seg) return segHitsBox(ob.seg[0], ob.seg[1], { x0: b.x0 - ob.pad, y0: b.y0 - ob.pad, x1: b.x1 + ob.pad, y1: b.y1 + ob.pad });
+  if (ob.pts) return ob.pts.some(p => p[0] > b.x0 - ob.pad && p[0] < b.x1 + ob.pad && p[1] > b.y0 - ob.pad && p[1] < b.y1 + ob.pad)
+    || (ob.area && inPoly([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], ob.pts));
   return b.x0 < ob.x1 && b.x1 > ob.x0 && b.y0 < ob.y1 && b.y1 > ob.y0;
+}
+/* Does the segment a-b cross the box? Liang-Barsky clipping. */
+function segHitsBox(a, c, r) {
+  const dx = c[0] - a[0], dy = c[1] - a[1];
+  let t0 = 0, t1 = 1;
+  for (const [p, q] of [[-dx, a[0] - r.x0], [dx, r.x1 - a[0]], [-dy, a[1] - r.y0], [dy, r.y1 - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+}
+function segsCross(p, q, a, c) {
+  const cr = (o, x, y) => (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0]);
+  return cr(p, q, a) * cr(p, q, c) < 0 && cr(a, c, p) * cr(a, c, q) < 0;
+}
+function inPoly(p, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], c = poly[j];
+    if ((a[1] > p[1]) !== (c[1] > p[1]) && p[0] < (c[0] - a[0]) * (p[1] - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
 }
 /* Labels slide away from the shot pattern oval in 4 px steps, up to 24 px, before they try the other side (DESIGN.md V1-4). */
 const LABEL_SLIDE = { step: 4, max: 24 };
@@ -533,6 +558,30 @@ function placeLabel(m, s, size, side, gap, obstacles, inView, u) {
       const hits = obstacles.filter(ob => boxHits(b, ob));
       if (!hits.length) return b;
       if (!hits.every(canSlide)) break;
+    }
+  }
+  return null;
+}
+/* Target point leg label (V2-5): beside the leg a-b, on the side away from the other leg's far end o.
+   Any obstacle slides it away from the leg in 4 px steps, up to 24 px, before it tries the other side. It starts at the leg's
+   midpoint; if both sides fail there it tries further along the same leg (a short leg can run almost wholly inside the oval),
+   and only then is it dropped (the panel still shows both numbers). A label never slides across a line (the aim line, the other leg),
+   so it always stays beside its own leg. obstacles must not hold the label's own leg. gap is the space from the leg to the label's box. */
+function placeLegLabel(a, c, o, s, size, gap, obstacles, inView, u) {
+  const d = E.unit(E.sub(c, a));
+  let n = [-d[1], d[0]];
+  if (n[0] * (o[0] - (a[0] + c[0]) / 2) + n[1] * (o[1] - (a[1] + c[1]) / 2) > 0) n = [-n[0], -n[1]];
+  const w = String(s).length * 0.6 * size, pad = size / 8, hw = w / 2 + pad, hh = 0.36 * size + pad;
+  for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+    const at = [a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f];
+    for (const sd of [1, -1]) {
+      const nx = n[0] * sd, ny = n[1] * sd, ext = Math.abs(nx) * hw + Math.abs(ny) * hh;
+      for (let i = 0; i * LABEL_SLIDE.step <= LABEL_SLIDE.max; i++) {
+        const r = gap + i * LABEL_SLIDE.step * u + ext, cx = at[0] + nx * r, cy = at[1] + ny * r;
+        const b = { x: cx, y: cy + 0.36 * size, anchor: 'middle', x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
+        if (!inView(b) || obstacles.some(ob => ob.seg && segsCross(at, [cx, cy], ob.seg[0], ob.seg[1]))) break;
+        if (!obstacles.some(ob => boxHits(b, ob))) return b;
+      }
     }
   }
   return null;
@@ -583,6 +632,8 @@ function drawMap(h, O, oMode) {
 
   const pin = pinOf(), pp = frame.to(pin), g = frame.to(O);
   const aim = aimMarks(O, 32), A = aim ? frame.to(aim.A) : null, t = target ? frame.to(target) : null;
+  /* Small oval (V1-4): under 14 px short radius on screen, the aim marker is its centre dot only, so ring and dashes do not merge. */
+  const aimDotOnly = aim && Math.min(aim.rx, aim.ry) * vb.pxm < 14;
   const inBox = (p, m) => p[0] > vb.x - m && p[0] < vb.x + vb.w + m && p[1] > vb.y - m && p[1] < vb.y + vb.h + m;
 
   /* Distance markers at 100, 150 and 200 yd from the pin in course colours, and a 250 tick. Not in green view, and not behind the golfer. */
@@ -592,9 +643,10 @@ function drawMap(h, O, oMode) {
     markerPoints(h, pin, [100, 150, 200, 250]).forEach(mk => {
       if (mk.s < 20 || mk.y > dGolfer - 5) return; /* on the tee box, behind the golfer or a step ahead */
       const m = frame.to(mk.at.p);
-      /* Skip a marker off the map, under the golfer or the target point, or hidden under the aim ring (within 9 px of the aim point, V1-4). */
+      /* Skip a marker off the map, under the golfer or the target point, or hidden by the aim marker: within 9 px of the aim point
+         with the ring, 4 px with the centre dot only, which is drawn over the disc (V2-2). */
       const near = (c, r) => c && Math.hypot(m[0] - c[0], m[1] - c[1]) < r * u;
-      if (!inBox(m, 0) || near(g, 20) || near(A, 9) || near(t, 16)) return;
+      if (!inBox(m, 0) || near(g, 20) || near(A, aimDotOnly ? 4 : 9) || near(t, 16)) return;
       const q = frame.to(E.add(mk.at.p, mk.at.dir)), d = E.unit(E.sub(q, m));
       marks.push({ y: mk.y, m, d });
     });
@@ -604,15 +656,15 @@ function drawMap(h, O, oMode) {
   const placed = hs ? hs.shots.filter(s => s.lat != null) : [];
   const shotPts = placed.map(s => frame.to(C.proj.xy(s.lat, s.lon)));
   const ovalEdge = aim ? aim.edge.map(frame.to) : null;
-  /* Small oval (V1-4): under 14 px short radius on screen, the aim marker is its centre dot only, so ring and dashes do not merge. */
-  const aimDotOnly = aim && Math.min(aim.rx, aim.ry) * vb.pxm < 14;
   /* Marker labels: beside the marker, away from the aim point, sliding outward off the oval and the aim marker;
      the pin, golfer and other marks send a label to the other side. A mark whose label is dropped is not drawn (V1-4). */
   const obstacles = [{ x: pp[0], y: pp[1], r: 5 * u }, { x0: pp[0] - 3 * u, y0: pp[1] - 25 * u, x1: pp[0] + 15 * u, y1: pp[1] + 2 * u }, { x: g[0], y: g[1], r: 11.5 * u }];
   /* The aim marker: its ring with 2 px to spare, or its centre dot on a small oval. Sliding outward moves a label away from it. */
   if (A) obstacles.push({ x: A[0], y: A[1], r: (aimDotOnly ? 5 : 11.5) * u, away: true });
   if (ovalEdge) obstacles.push({ pts: ovalEdge, pad: 2 * u, soft: true });
-  if (t) obstacles.push({ x: t[0], y: t[1], r: 11 * u });
+  /* The target point and its legs: a leg sends a marker label to the other side, so a leg never runs through a number
+     and never separates a number from its mark (V2-5). */
+  if (t) obstacles.push({ x: t[0], y: t[1], r: 11 * u }, { seg: [g, t], pad: 2 * u, leg: 0 }, { seg: [t, pp], pad: 2 * u, leg: 1 });
   shotPts.forEach(s => obstacles.push({ x: s[0], y: s[1], r: 6 * u }));
   marks.forEach(k => { k.ob = { x: k.m[0], y: k.m[1], r: 7 * u }; obstacles.push(k.ob); });
   const visBottom = vb.y + vb.fitH * u;
@@ -626,7 +678,7 @@ function drawMap(h, O, oMode) {
     if (k.b) obstacles.push(k.b);
     else obstacles.splice(obstacles.indexOf(k.ob), 1);
   });
-  marks.forEach(k => {
+  const drawMarks = () => marks.forEach(k => {
     if (!k.b) return;
     if (k.y === 250) {
       const n = [-k.d[1] * 6 * u, k.d[0] * 6 * u], a = [k.m[0] - n[0], k.m[1] - n[1]], b = [k.m[0] + n[0], k.m[1] + n[1]];
@@ -648,7 +700,7 @@ function drawMap(h, O, oMode) {
     if (placed.length > 1) out += '<path d="' + linePath(placed.map(s => C.proj.xy(s.lat, s.lon))) + '" fill="none" stroke="#fff" stroke-width="' + px(1.5) + '"/>';
     shotPts.forEach(s => { out += circ(s, 4 * u, 'fill="#fff" stroke="' + INK + '" stroke-width="' + px(1.5) + '"'); });
   }
-  /* caddie plan: aim line, shot pattern oval and aim marker, each yellow mark over a dark halo */
+  /* caddie plan: aim line and shot pattern oval, then the discs, then the aim marker, each yellow mark over a dark halo */
   if (aim) {
     const dx = A[0] - g[0], dy = A[1] - g[1], dl = Math.hypot(dx, dy) || 1, ringR = aimDotOnly ? 3 : 7;
     if (dl > (ringR + 2) * u) {
@@ -659,6 +711,10 @@ function drawMap(h, O, oMode) {
     const ell = '<ellipse cx="' + n1(A[0]) + '" cy="' + n1(A[1]) + '" rx="' + n1(aim.rx) + '" ry="' + n1(aim.ry) + '" transform="rotate(' + n1(ang) + ' ' + n1(A[0]) + ' ' + n1(A[1]) + ')" ';
     out += ell + 'fill="var(--map-oval-fill)" stroke="' + HALO + '" stroke-width="' + px(4) + '"/>';
     out += ell + 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>';
+  }
+  /* distance discs and the 250 tick: over the oval, under the aim marker (V2-2) */
+  drawMarks();
+  if (aim) {
     if (!aimDotOnly) out += circ(A, 7 * u, 'fill="none" stroke="' + HALO + '" stroke-width="' + px(4.5) + '"') + circ(A, 7 * u, 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2.5) + '"');
     out += circ(A, 3 * u, 'fill="' + HALO + '"') + circ(A, 2 * u, 'fill="' + ACC + '"');
   }
@@ -676,10 +732,12 @@ function drawMap(h, O, oMode) {
     out += legs + 'stroke="' + HALO + '" stroke-width="' + px(4) + '"/>' + legs + 'stroke="#fff" stroke-width="' + px(2) + '"/>';
     out += circ(t, 9 * u, 'fill="#fff" fill-opacity=".25" stroke="#fff" stroke-width="' + px(2) + '"');
     const fs2 = 17 * u;
-    [[g, t, d1], [t, pp, d2]].forEach(([a, b, d]) => {
-      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      const lb = placeLabel(mid, d, fs2, 1, 8 * u, obstacles, () => true, u);
-      if (lb) { out += txt(lb.x, lb.y, d, fs2, lb.anchor); obstacles.push(lb); }
+    /* Leg labels avoid everything a marker label does (both legs included), plus the aim line and the inside of the oval (V2-5). */
+    const legObs = obstacles.slice();
+    if (aim) legObs.push({ seg: [g, A], pad: 2 * u }, { pts: ovalEdge, pad: 2 * u, area: true });
+    [[g, t, pp, d1], [t, pp, g, d2]].forEach(([a, b, o, d], li) => {
+      const lb = placeLegLabel(a, b, o, d, fs2, 6 * u, legObs.filter(ob => ob.leg !== li), inView, u);
+      if (lb) { out += txt(lb.x, lb.y, d, fs2, lb.anchor); legObs.push(lb); }
     });
   }
   /* golfer, drawn last so it is always on top */
