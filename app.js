@@ -886,11 +886,15 @@ function noteLine(notes) {
 function tens(p) { return Math.round(p * 10); }
 /* a difference in average strokes as "1 shot in N": 0.05 is 1 in 20 */
 const oneIn = diff => { const nn = 1 / diff; return nn >= 10 ? Math.round(nn / 5) * 5 : Math.max(2, Math.round(nn)); };
+/* from three quarters of a shot up, say it in shots (to the half), since "1 in 2" would hide anything worse */
+const shotsText = d => { const n = Math.round(d * 2) / 2; return n + (n === 1 ? ' shot' : ' shots'); };
+const savesText = d => (d >= 0.75 ? 'about ' + shotsText(d) : 'about 1 shot in ' + oneIn(d));
+const extraText = d => (d >= 0.75 ? '+' + shotsText(d) : '+1 in ' + oneIn(d));
 function whyText(B, flag) {
   let t = 'The yellow oval holds about 9 of your 10 shots from here' + (B.pl && Math.abs((B.pl.drift || 0) + (B.biasYd || 0)) >= 3 ? ', after the wind or your usual lean moves them from the aim point.' : '.');
   if (flag) {
     const diff = flag.e - B.e;
-    if (diff >= 0.02) t += ' Aiming here saves about 1 shot in ' + oneIn(diff) + ' over aiming at the flag.';
+    if (diff >= 0.02) t += ' Aiming here saves ' + savesText(diff) + ' over aiming at the flag.';
     else t += ' Aiming here and at the flag score about the same; this aim keeps more balls on the green.';
   }
   const g = tens(B.pGreen);
@@ -980,12 +984,12 @@ $('#cadMain').onclick = () => {
     let plan = 'Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in.';
     if (next) {
       const d = next.e - top.e;
-      plan += d < 0.02 ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves about 1 shot in ' + oneIn(d) + ' over ' + next.club.name + '.';
+      plan += d < 0.02 ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves ' + savesText(d) + ' over ' + next.club.name + '.';
     }
     html += '<dt>Plan</dt><dd>' + esc(plan) + '</dd>';
-    const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < 0.02 ? 'Same' : '+1 in ' + oneIn(c.e - top.e));
-    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Trouble</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
-      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">+1 in 20 means about one extra shot every 20 times you play that club from here.</p>' : '') + '</dd>';
+    const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < 0.02 ? 'Same' : extraText(c.e - top.e));
+    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Penalty</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
+      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">Aim is yards from the centre line. Fairway is the share of shots that finish on it. Penalty is the share in water or out of bounds. +1 in 20 means about one extra shot every 20 times you play that club from here, +1 shot means a whole shot more every time.</p>' : '') + '</dd>';
     if (r.profile) {
       const drv = settings.bag.reduce((m, c) => Math.max(m, c.carry + c.roll), 0);
       const at = r.profile.reduce((m, p) => (Math.abs(p.s - drv) < Math.abs(m.s - drv) ? p : m), r.profile[0]);
