@@ -5,6 +5,18 @@ const YD = E.YD, M = E.M;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yd = m => Math.round(m * YD);
+/* icons: 24 px view box, 2.25 px stroke, drawn in CSS (svg.i) */
+const ICON = {
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  green: '<circle cx="12" cy="12" r="9"/><path d="M10.5 17V7.5l5 2.25-5 2.25"/>',
+  hole: '<circle cx="6.5" cy="18.5" r="1.5"/><circle cx="17" cy="5.5" r="2.5"/><path d="M7.7 17.2C13 14 8.5 9.5 15.2 7.2"/>',
+  pin: '<path d="M7 21V4l8 3.5L7 11"/><path d="M17 14v7M13.5 17.5h7"/>',
+  spot: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  gps: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>'
+};
+const ic = (n, sz) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"' + (sz ? ' style="width:' + sz + 'px;height:' + sz + 'px"' : '') + '>' + ICON[n] + '</svg>';
+const CHEV = '<span class="chev">' + ic('right', 20) + '</span>';
+const BACK = ic('left', 20);
 
 /* ---------- storage ---------- */
 const store = {
@@ -33,24 +45,41 @@ let planRes = null, planKey = '', planTimer = null, frame = null, vb = null;
 const env = { wind: null, tempC: null, elev: {}, weatherAt: 0 };
 
 /* ---------- UI helpers ---------- */
-let toastTimer = null;
+let toastTimer = null, toastPending = null;
+const sheetOpen = () => $('#sheet').classList.contains('on');
+function toastOff() { clearTimeout(toastTimer); toastPending = null; $('#toast').classList.remove('on'); }
 function toast(msg, action) {
+  if (sheetOpen()) { toastPending = [msg, action]; return; } /* never above a sheet: shown when it closes */
   const t = $('#toast');
   t.innerHTML = '<span>' + esc(msg) + '</span>' + (action ? '<button>' + esc(action.label) + '</button>' : '');
   if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('on'); };
+  /* on the play screen the toast docks over the club and advice row, elsewhere it sits at the bottom */
+  if ($('#play').classList.contains('on')) {
+    const r = $('#cadMain').getBoundingClientRect();
+    t.style.bottom = Math.max(0, innerHeight - r.bottom) + 'px'; t.style.minHeight = Math.max(56, Math.round(r.height)) + 'px';
+  } else { t.style.bottom = ''; t.style.minHeight = ''; }
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), action ? 6000 : 3000);
 }
 function status(msg, err) { const s = $('#status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); }
-function openSheet(html, bind) {
+/* kind: 'half' for the caddie detail, 'course' for other play sheets, none for off-course sheets */
+function openSheet(html, bind, kind) {
+  const sh = $('#sheet');
+  sh.className = 'sheet' + (kind ? ' ' + kind : '');
+  $('#scrim').className = 'scrim' + (kind ? ' course' : '');
   $('#sheetBody').innerHTML = html;
-  $('#scrim').classList.add('on'); $('#sheet').classList.add('on');
+  toastOff();
+  $('#scrim').classList.add('on'); sh.classList.add('on');
   if (bind) bind($('#sheetBody'));
 }
-function closeSheet() { $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
+function closeSheet() {
+  $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on');
+  if (toastPending) { const p = toastPending; toastPending = null; toast(p[0], p[1]); }
+}
 $('#scrim').onclick = closeSheet;
 function show(id) {
+  toastOff();
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
   if (id === 'home') renderHome();
   if (id === 'settings') renderSettings();
@@ -97,13 +126,13 @@ function renderHome() {
   } else r.innerHTML = '';
   const s = $('#saved');
   if (!courseIndex.length) { s.innerHTML = '<li><p class="status">Courses you download stay on your phone for rounds without signal.</p></li>'; return; }
-  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + c.holes + ' holes mapped</small></span><span class="go">›</span></button></li>').join('');
+  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + c.holes + ' holes mapped</small></span>' + CHEV + '</button></li>').join('');
   s.querySelectorAll('button').forEach(b => b.onclick = () => startRound(courseIndex[+b.dataset.i].id));
 }
 function renderResults(list) {
   const ul = $('#results');
   if (!list.length) { ul.innerHTML = ''; return; }
-  ul.innerHTML = list.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + esc(c.sub || '') + '</small></span><span class="go">›</span></button></li>').join('');
+  ul.innerHTML = list.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + esc(c.sub || '') + '</small></span>' + CHEV + '</button></li>').join('');
   ul.querySelectorAll('button').forEach(b => b.onclick = () => download(list[+b.dataset.i]));
 }
 $('#nearBtn').onclick = async () => {
@@ -214,21 +243,26 @@ function holeState(i) {
 
 /* ---------- GPS ---------- */
 let watchId = null;
+let gpsErr = null;
 function startGPS() {
-  if (!navigator.geolocation) { badge('This browser has no GPS access', true); return; }
+  if (!navigator.geolocation) { gpsErr = 'No GPS'; renderPlay(); return; }
   if (watchId != null) return;
-  watchId = navigator.geolocation.watchPosition(onPos, e => badge(e.code === 1 ? 'Location blocked. Showing tee view.' : 'Waiting for GPS', true),
+  watchId = navigator.geolocation.watchPosition(onPos, e => { gpsErr = e.code === 1 ? 'Location blocked' : pos ? 'No GPS' : 'Waiting for GPS'; renderPlay(); },
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
 }
 function stopGPS() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
-function badge(text, warn) { const b = $('#badge'); b.textContent = text; b.classList.toggle('warn', !!warn); }
+function setGps(text, chip) { const g = $('#gps'); g.textContent = text; g.classList.toggle('chip', !!chip); }
 function onPos(g) {
   pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, t: Date.now() };
+  gpsErr = null;
   if (!C) return;
   autoShot();
   autoHole();
   renderPlay();
 }
+const gpsStale = () => !!pos && Date.now() - pos.t > 30000;
+let lastStale = false;
+setInterval(() => { const st = gpsStale(); if (st !== lastStale) { lastStale = st; renderPlay(); } }, 5000);
 function originInfo() {
   const h = hole();
   if (simPos) return { p: simPos, mode: 'sim' };
@@ -254,7 +288,8 @@ function autoHole() {
   if (round.holes[holeIdx] && round.holes[holeIdx].score) { goHole(holeIdx + 1); toast('On to hole ' + (next.n || holeIdx + 2)); }
   else if (autoHolePrompted !== holeIdx) {
     autoHolePrompted = holeIdx;
-    toast('At the ' + (next.n || holeIdx + 2) + ' tee?', { label: 'Score this hole', fn: () => openLog(false) });
+    const here = holeIdx;
+    toast('On the hole ' + (next.n || holeIdx + 2) + ' tee?', { label: 'Score hole ' + (hole().n || holeIdx + 1), fn: () => { if (holeIdx === here) openLog(false); } });
   }
 }
 
@@ -337,20 +372,27 @@ function goHole(i) {
 }
 $('#prevBtn').onclick = () => goHole(holeIdx - 1);
 $('#nextBtn').onclick = () => goHole(holeIdx + 1);
-$('#exitBtn').onclick = () => show('home');
 function setModeButtons() {
+  const sim = !!simPos;
   $('#pinBtn').setAttribute('aria-pressed', mode === 'pin');
-  $('#meBtn').setAttribute('aria-pressed', mode === 'me' || !!simPos);
-  $('#meBtn').textContent = simPos ? 'Use GPS' : 'Plan from a spot';
-  $('#zoomBtn').textContent = zoom === 'green' ? 'Whole hole' : 'Green view';
+  $('#meBtn').setAttribute('aria-pressed', mode === 'me' || sim);
+  $('#zoomBtn').setAttribute('aria-pressed', zoom === 'green');
+  const set = (id, label, icon) => { const b = $(id); b.setAttribute('aria-label', label); b.innerHTML = ic(icon); };
+  set('#zoomBtn', zoom === 'green' ? 'Whole hole' : 'Green view', zoom === 'green' ? 'hole' : 'green');
+  set('#pinBtn', 'Move pin', 'pin');
+  set('#meBtn', sim ? 'Use GPS' : 'Plan from a spot', sim ? 'gps' : 'spot');
+  const hint = $('#hint');
+  hint.hidden = !mode;
+  hint.classList.toggle('pin', mode === 'pin');
+  hint.textContent = mode === 'pin' ? 'Tap the green to move the pin' : mode === 'me' ? 'Tap where you will hit from' : '';
 }
 $('#zoomBtn').onclick = () => { zoom = zoom === 'green' ? 'auto' : 'green'; setModeButtons(); renderPlay(); };
-$('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); if (mode) toast('Tap the green where the flag is'); };
+$('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); };
 $('#meBtn').onclick = () => {
   if (simPos) { simPos = null; mode = null; planKey = ''; setModeButtons(); renderPlay(); return; }
   mode = mode === 'me' ? null : 'me'; setModeButtons();
-  if (mode) toast('Tap the map to plan from that spot');
 };
+setModeButtons();
 
 /* ---------- map ---------- */
 function makeFrame(h) {
@@ -536,9 +578,9 @@ function renderCaddie(O) {
     const sw = sideWords(B.la, B.al);
     const saved = r.flag ? r.flag.e - B.e : 0;
     let line = sw.length ? 'Aim ' + sw.join(' and ') + ' of the flag.' : 'Go at the flag.';
-    if (saved >= 0.03) line += ' Worth ' + saved.toFixed(2) + ' strokes over flag-hunting.';
+    if (saved >= 0.05) line += ' Better than going at the flag.';
     const nl = noteLine(r.notes);
-    textEl.innerHTML = esc(line) + (nl ? '<span class="note">' + esc(nl) + '</span>' : '');
+    textEl.innerHTML = esc(line) + (nl ? ' <span class="note">' + esc(nl) + '</span>' : '');
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const la = B.la;
@@ -547,7 +589,7 @@ function renderCaddie(O) {
     else if (B.pFair) line += ' ' + Math.round(B.pFair * 100) + '% finish in the fairway.';
     let note = '';
     if (r.window) note = r.window.uniform ? 'Fairway is about ' + Math.round(r.window.w) + ' yd wide through your landing area' : 'Widest fairway: ' + r.window.from + ' to ' + r.window.to + ' yd, ' + Math.round(r.window.w) + ' yd across';
-    textEl.innerHTML = esc(line) + (note ? '<span class="note">' + esc(note) + '</span>' : '');
+    textEl.innerHTML = esc(line) + (note ? ' <span class="note">' + esc(note) + '</span>' : '');
   }
 }
 $('#cadMain').onclick = () => {
@@ -558,7 +600,12 @@ $('#cadMain').onclick = () => {
   let html = '<h3>' + esc(r.kind === 'approach' ? (r.partial ? 'Soft ' : '') + r.club.name : r.club.name) + '</h3><dl class="detail">';
   if (r.kind === 'approach') {
     html += '<dt>Distance</dt><dd>' + Math.round(pl.raw) + ' to your aim point. Plays ' + Math.round(pl.plays) + '.';
-    if (settings.playsLike) html += '<br>Wind ' + sgn(pl.wind) + (env.wind ? ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')' : ' (no data)') + ', temperature ' + sgn(pl.temp) + (env.tempC != null ? ' (' + Math.round(env.tempC) + '°C)' : '') + ', elevation ' + sgn(pl.elev) + '.';
+    if (settings.playsLike) {
+      const hasElev = Object.keys(env.elev).some(k => env.elev[k] != null);
+      html += '<br>' + (env.wind ? 'Wind ' + sgn(pl.wind) + ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')' : 'Wind adjustment is off, no weather data')
+        + ', ' + (env.tempC != null ? 'temperature ' + sgn(pl.temp) + ' (' + Math.round(env.tempC) + '°C)' : 'temperature adjustment is off')
+        + ', ' + (hasElev ? 'elevation ' + sgn(pl.elev) : 'elevation adjustment is off') + '.';
+    }
     html += '</dd>';
     const sw = sideWords(B.la, B.al);
     html += '<dt>Aim</dt><dd>' + (sw.length ? sw.join(' and ') + ' of the flag' : 'At the flag') + (Math.abs(pl.drift) >= 2 ? '. Includes ' + Math.abs(Math.round(pl.drift)) + ' yd of wind drift to the ' + (pl.drift > 0 ? 'right' : 'left') : '') + '.</dd>';
@@ -576,7 +623,7 @@ $('#cadMain').onclick = () => {
   if (r.notes && r.notes.length) html += '<dt>Around the green</dt><dd>' + r.notes.map(n => esc(n.label + ' ' + n.side)).join('<br>') + '</dd>';
   const h = hole(), c = r.ctx;
   html += '<dt>Map data for this hole</dt><dd>' + (h.green ? 'Green mapped' : 'No green mapped, using the hole end') + '. Fairways ' + c.fairways.length + ', bunkers ' + c.bunkers.length + ', water ' + c.water.length + ', woods ' + c.woods.length + '. The caddie only knows what OpenStreetMap shows.</dd></dl>';
-  openSheet(html);
+  openSheet(html, null, 'half');
 };
 
 /* ---------- main render ---------- */
@@ -585,19 +632,23 @@ function renderPlay() {
   const h = hole(), info = originInfo(), O = info.p, pin = pinOf();
   $('#hNum').textContent = h.n || holeIdx + 1;
   const hs = round && round.holes[holeIdx];
-  $('#hMeta').textContent = 'Par ' + h.par + '   ' + yd(h.length) + ' yds' + (h.hcp ? '   Hcp ' + h.hcp : '') + (hs && hs.score ? '   Scored ' + hs.score.strokes : '');
-  if (info.mode === 'gps') badge('GPS ±' + Math.max(1, Math.round(info.acc * YD)) + ' yd');
-  else if (info.mode === 'sim') badge('Planning from a tapped spot', true);
-  else badge(pos ? 'Not on this hole. Showing tee view.' : 'Showing tee view', true);
+  $('#hPar').textContent = 'Par ' + h.par + (hs && hs.score ? ' · Scored ' + hs.score.strokes : '');
+  $('#hSub').textContent = yd(h.length) + ' yd' + (h.hcp ? ' · Hcp ' + h.hcp : '');
+  /* yardage row */
   const fb = E.frontBack(O, h.green ? E.centroid(h.green.outer[0]) : pin, h.green);
-  const c = yd(E.dist(O, pin));
-  const env1 = envFor(O, pin);
-  const pl = env1 ? E.playsLike(c, E.bearing(O, pin), env1) : null;
-  $('#yard').innerHTML = '<div class="fb"><span>Back</span><span>' + (fb && fb.back ? yd(fb.back) : '–') + '</span></div><div class="c">' + c + '</div><div class="fb"><span>Front</span><span>' + (fb ? yd(fb.front) : '–') + '</span></div>'
-    + (pl && Math.abs(pl.plays - c) >= 2 ? '<div class="pl">Plays ' + Math.round(pl.plays) + '</div>' : '');
-  const t = $('#tgt');
-  if (target) { t.hidden = false; t.innerHTML = '<b>' + yd(E.dist(O, target)) + '</b>then ' + yd(E.dist(target, pin)) + ' to the flag'; }
-  else t.hidden = true;
+  let centre = yd(E.dist(O, pin)), l1 = 'Back', v1 = fb && fb.back ? yd(fb.back) : '–', two = true, v2 = fb ? yd(fb.front) : '–';
+  if (target) { centre = yd(E.dist(O, target)); l1 = 'To pin'; v1 = yd(E.dist(target, pin)); two = false; }
+  $('#yC').textContent = centre; $('#yL1').textContent = l1; $('#yV1').textContent = v1; $('#yV2').textContent = v2;
+  $('#yR2').hidden = !two;
+  $('#yC').classList.toggle('stale', info.mode === 'gps' && (!!gpsErr || gpsStale()));
+  if (info.mode === 'gps') {
+    const a = Math.max(1, Math.round(info.acc * YD));
+    if (gpsErr) setGps('No GPS', true);
+    else if (a > 15) setGps('Weak GPS ±' + a + ' yd', true);
+    else setGps('GPS ±' + a + ' yd', false);
+  } else if (info.mode === 'sim') setGps('Planning from a spot', true);
+  else if (gpsErr) setGps(gpsErr, true);
+  else setGps(pos ? 'Tee view, not on this hole' : 'Starting GPS', false);
   drawMap(h, O, info.mode);
   schedulePlan(h, O, info.mode);
 }
@@ -619,7 +670,7 @@ function openScoreOnly() {
     b.innerHTML = '<h3>Hole ' + (h.n || holeIdx + 1) + ', par ' + h.par + '</h3>'
       + step('Strokes', 'strokes', sc.strokes) + step('Putts', 'putts', sc.putts) + step('Penalties', 'pen', sc.pen)
       + (h.par > 3 ? '<div class="stepper"><span>Tee shot</span><div class="seg">' + ['Left', 'Fairway', 'Right'].map(v => '<button data-fw="' + v + '" aria-pressed="' + (sc.fw === v) + '">' + v + '</button>').join('') + '</div></div>' : '')
-      + (hs.shots.length ? '<p style="margin-top:16px;color:var(--muted);font-size:13px">Tracked shots. Distance runs to the next spot.</p><ul class="list shots">' + shotRows(hs).map(r => '<li><span class="d">' + (r.d != null ? r.d : '·') + '</span><select data-s="' + r.i + '"><option value="">Club</option>' + settings.bag.map(c => '<option' + (r.s.club === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select><span style="font-size:12px;color:var(--muted)">' + (r.s.auto ? 'auto' : 'marked') + '</span><button class="btn small quiet" data-del="' + r.i + '">Remove</button></li>').join('') + '</ul>' : '')
+      + (hs.shots.length ? '<p class="lbl">Tracked shots. Distance runs to the next spot.</p><ul class="list shots">' + shotRows(hs).map(r => '<li><span class="d">' + (r.d != null ? r.d : '·') + '</span><select data-s="' + r.i + '"><option value="">Club</option>' + settings.bag.map(c => '<option' + (r.s.club === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select><span class="fine">' + (r.s.auto ? 'auto' : 'marked') + '</span><button class="btn small quiet" data-del="' + r.i + '">Remove</button></li>').join('') + '</ul>' : '')
       + '<div style="height:16px"></div><button class="btn primary" id="saveScore">Save and go to next hole</button>';
     b.querySelectorAll('[data-k]').forEach(x => x.onclick = () => { const k = x.dataset.k; sc[k] = Math.max(k === 'strokes' ? 1 : 0, sc[k] + (+x.dataset.d)); if (k === 'putts' && sc.putts >= sc.strokes) sc.strokes = sc.putts + 1; draw(b); });
     b.querySelectorAll('[data-fw]').forEach(x => x.onclick = () => { sc.fw = sc.fw === x.dataset.fw ? null : x.dataset.fw; draw(b); });
@@ -630,10 +681,10 @@ function openScoreOnly() {
       if (holeIdx < C.holes.length - 1) goHole(holeIdx + 1); else openCard();
     };
   };
-  openSheet('', draw);
+  openSheet('', draw, 'course');
 }
 function step(label, k, v) {
-  return '<div class="stepper"><span>' + label + '</span><div class="ctl"><button data-k="' + k + '" data-d="-1" aria-label="Less">−</button><span class="val">' + v + '</span><button data-k="' + k + '" data-d="1" aria-label="More">+</button></div></div>';
+  return '<div class="stepper"><span>' + label + '</span><div class="ctl"><button data-k="' + k + '" data-d="-1" aria-label="Fewer ' + label.toLowerCase() + '">−</button><span class="val">' + v + '</span><button data-k="' + k + '" data-d="1" aria-label="More ' + label.toLowerCase() + '">+</button></div></div>';
 }
 $('#scoreBtn').onclick = () => openLog(false);
 function cardHtml(r, course, cur) {
@@ -654,10 +705,11 @@ function cardHtml(r, course, cur) {
 function openCard() {
   if (!round) return;
   const t = roundTotals(round, C);
-  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div style="height:16px"></div><button class="btn primary" id="fin">Finish round</button>', b => {
+  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div class="sheet-actions"><button class="btn quiet" id="leave">Leave round</button><button class="btn primary" id="fin">Finish round</button></div>', b => {
     b.querySelectorAll('tr[data-h]').forEach(x => x.onclick = () => { closeSheet(); goHole(+x.dataset.h); });
     b.querySelector('#fin').onclick = () => { closeSheet(); finishRound(false); };
-  });
+    b.querySelector('#leave').onclick = () => { closeSheet(); show('home'); }; /* the round stays in progress */
+  }, 'course');
 }
 $('#cardBtn').onclick = openCard;
 function roundTotals(r, course) {
@@ -675,7 +727,7 @@ function roundTotals(r, course) {
 /* ---------- history ---------- */
 function renderHistory() {
   const b = $('#historyBody');
-  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>Past rounds</h1></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>Past rounds</h1></div>';
   if (!rounds.length) html += '<p class="status">Finished rounds show up here.</p>';
   else html += '<ul class="list">' + rounds.map((r, i) => {
     const rec = store.get('cad.course.' + r.courseId, null), course = rec ? E.prepareCourse(rec) : null, t = roundTotals(r, course);
@@ -716,16 +768,16 @@ function trackedByClub() {
 const median = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 function renderSettings() {
   const b = $('#settingsBody'), tr = trackedByClub();
-  b.innerHTML = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>Bag and settings</h1></div>'
-    + '<div class="stepper"><span>Handicap index<small style="display:block;color:var(--muted);font-size:13px">Sets how wide your shot pattern is</small></span><input class="field" id="hcp" type="number" inputmode="decimal" step="0.1" style="max-width:90px;text-align:center" value="' + settings.hcp + '"></div>'
-    + '<div class="block" style="margin-top:22px"><h2>Club distances in yards. Carry is in the air, roll is extra on the fairway.</h2><table class="bag"><tr><th>Club</th><th>Carry</th><th>Roll</th><th>Tracked</th></tr>'
+  b.innerHTML = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>Bag and settings</h1></div>'
+    + '<div class="stepper"><span>Handicap index<small class="fine" style="display:block">Sets how wide your shot pattern is</small></span><input class="field" id="hcp" type="number" inputmode="decimal" step="0.1" style="max-width:90px;text-align:center" value="' + settings.hcp + '"></div>'
+    + '<div class="block" style="margin-top:var(--space-6)"><h2>Club distances</h2><p class="note">Distances are in yards. Carry is in the air, roll is extra on the fairway.</p><table class="bag"><tr><th>Club</th><th>Carry</th><th>Roll</th><th>Tracked</th></tr>'
     + settings.bag.map((c, i) => { const t = tr[c.name]; const valid = t ? t.filter(d => d > (c.carry + c.roll) * 0.6) : []; return '<tr><td><input data-b="' + i + '" data-f="name" value="' + esc(c.name) + '"></td><td><input data-b="' + i + '" data-f="carry" type="number" inputmode="numeric" value="' + c.carry + '"></td><td><input data-b="' + i + '" data-f="roll" type="number" inputmode="numeric" value="' + c.roll + '"></td><td>' + (valid.length >= 3 ? median(valid) + ' (' + valid.length + ')' : '<span style="color:var(--muted)">' + valid.length + '</span>') + '</td></tr>'; }).join('')
-    + '</table><p style="font-size:13px;color:var(--muted)">Tracked is the median of your measured shots, spot to spot. That number is total distance, so compare it with carry plus roll.</p></div>'
+    + '</table><p class="fine">Tracked is the median of your measured shots, spot to spot. That number is total distance, so compare it with carry plus roll.</p></div>'
     + tog('playsLike', 'Plays-like yardage', 'Adjusts for wind, temperature and elevation from Open-Meteo')
     + tog('autoShots', 'Save shot spots automatically', 'Saves a spot when you stop for about 20 seconds away from your last one. Needs the app open.')
     + tog('keepAwake', 'Keep screen on during play', 'GPS stops when the screen locks. Uses more battery.')
-    + '<div class="block" style="margin-top:24px"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:10px 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small style="color:var(--muted)">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
-    + '<p style="font-size:12px;color:var(--muted)">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p>';
+    + '<div class="block" style="margin-top:var(--space-7)"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:var(--space-2) 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small class="fine">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
+    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p>';
   b.querySelector('#hcp').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { settings.hcp = Math.max(-5, Math.min(40, v)); saveSettings(); planKey = ''; } };
   b.querySelectorAll('[data-b]').forEach(x => x.onchange = () => {
     const c = settings.bag[+x.dataset.b], f = x.dataset.f;
@@ -770,7 +822,7 @@ function openLog(onCourse) {
     if (log.length) html += '<div class="chips">' + log.map((s, i) => '<span class="chip c-' + s.end + '">' + (i + 1) + '. ' + RES_NAME[s.end] + (s.dir ? ' ' + DIR_NAME[s.dir].toLowerCase() : '') + (s.club ? ', ' + esc(s.club) : '') + '</span>').join('') + '</div>';
     if (!onGreen && !holed) {
       html += '<div class="lbl">Shot ' + (log.length + 1) + ' from ' + (last ? FROM[last.end] : 'the tee') + (pending ? '. Spot already saved.' : '') + '</div>';
-      html += '<div class="clubs">' + settings.bag.map(c => '<button data-club="' + esc(c.name) + '" aria-pressed="' + (logClub === c.name) + '">' + esc(c.name) + '</button>').join('') + '</div>';
+      html += '<div class="clubwrap"><div class="clubs">' + settings.bag.map(c => '<button data-club="' + esc(c.name) + '" aria-pressed="' + (logClub === c.name) + '">' + esc(c.name) + '</button>').join('') + '</div></div>';
       html += '<div class="res">' + RESULTS.map(([k, n]) => '<button class="c-' + k + '" data-res="' + k + '">' + n + '</button>').join('') + '</div>';
     }
     if (last && !['fairway', 'green', 'holed'].includes(last.end)) {
@@ -781,8 +833,15 @@ function openLog(onCourse) {
       html += '<div class="lbl">First putt length</div><div class="seg wide">' + A.PUTT_BUCKETS.map(([n, v]) => '<button data-ft="' + v + '" aria-pressed="' + (ft === v) + '">' + n + '</button>').join('') + '</div>';
       html += '<div class="lbl">Putts. Tapping one saves the hole.</div><div class="res four">' + [1, 2, 3, 4].map(n => '<button class="c-green" data-putts="' + n + '">' + n + '</button>').join('') + '</div>';
     }
-    html += '<div class="row" style="margin-top:16px">' + (log.length ? '<button class="btn quiet small" id="undo">Undo last</button>' : '') + '<button class="btn quiet small" id="totalOnly">Enter total only</button></div>';
+    html += '<div class="row" style="margin-top:var(--space-4)">' + (log.length ? '<button class="btn quiet small" id="undo">Undo last</button>' : '') + '<button class="btn quiet small" id="totalOnly">Enter total only</button></div>';
     b.innerHTML = html;
+    const cl = b.querySelector('.clubs');
+    if (cl) { /* scroll the chosen club into the middle, and fade the edge while more clubs follow */
+      const on = cl.querySelector('[aria-pressed="true"]');
+      if (on) cl.scrollLeft = on.offsetLeft - (cl.clientWidth - on.offsetWidth) / 2;
+      const edge = () => cl.parentNode.classList.toggle('end', cl.scrollLeft + cl.clientWidth >= cl.scrollWidth - 4);
+      cl.onscroll = edge; edge();
+    }
     b.querySelectorAll('[data-club]').forEach(x => x.onclick = () => { logClub = logClub === x.dataset.club ? null : x.dataset.club; draw(b); });
     b.querySelectorAll('[data-res]').forEach(x => x.onclick = () => {
       const end = x.dataset.res;
@@ -813,7 +872,7 @@ function openLog(onCourse) {
     };
     b.querySelector('#totalOnly').onclick = () => { closeSheet(); setTimeout(openScoreOnly, 250); };
   };
-  openSheet('', draw);
+  openSheet('', draw, 'course');
 }
 
 /* ---------- my game ---------- */
@@ -833,7 +892,7 @@ function renderGame() {
   an.patterns = an.patterns.concat(simPatterns());
   weekPlan = D.buildPlan(wts.w, an.patterns, { minutes: settings.practiceMins, sessions: settings.sessions, where });
   const b = $('#gameBody');
-  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>My game</h1></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>My game</h1></div>';
   html += '<p class="brand-sub" style="margin-top:0">Measured against a ' + settings.goal + ' handicap, your goal. ' + (an.st.rounds ? 'From your last ' + an.st.rounds + ' round' + (an.st.rounds > 1 ? 's' : '') + ', ' + an.st.loggedHoles + (an.st.loggedHoles === 1 ? ' hole' : ' holes') + ' with shot logs.' : '') + '</p>';
   if (!an.you && an.patterns.length) html += '<div class="block"><h2>Patterns</h2><ul class="plist">' + an.patterns.map(p => '<li>' + esc(p.text) + '</li>').join('') + '</ul></div>';
   if (an.you) {
@@ -860,11 +919,11 @@ function renderGame() {
   if (wts.basis === 'focus') html += '<p class="fine" style="margin-top:0">Built from your focus order until you have 18 scored holes.</p>';
   if (weekPlan.note) html += '<p>' + esc(weekPlan.note) + '</p>';
   weekPlan.sessions.forEach((s, i) => {
-    html += '<div class="sess"><div class="row" style="justify-content:space-between"><b>Session ' + s.n + ', ' + s.mins + ' min</b><span class="fine">Main focus: ' + A.CAT_NAME[s.focus].toLowerCase() + '</span></div><ul>' + s.blocks.map(x => '<li><span>' + esc(D.byId[x.id].name) + '</span><span>' + x.mins + ' min</span></li>').join('') + '</ul><button class="btn primary" data-sess="' + i + '">Start session ' + s.n + '</button></div>';
+    html += '<div class="sess"><div class="row" style="justify-content:space-between"><b>Session ' + s.n + ', ' + s.mins + ' min</b><span class="fine">Main focus: ' + A.CAT_NAME[s.focus].toLowerCase() + '</span></div><ul>' + s.blocks.map(x => '<li><span>' + esc(D.byId[x.id].name) + '</span><span>' + x.mins + ' min</span></li>').join('') + '</ul><button class="btn ' + (i === 0 ? 'primary' : 'quiet') + '" data-sess="' + i + '">Start session ' + s.n + '</button></div>';
   });
   html += '<button class="btn quiet" id="setupBtn">Practice setup</button></div>';
   html += simBlock();
-  if (practiceLog.length) html += '<div class="block"><h2>Recent practice</h2><ul class="list">' + practiceLog.slice(0, 6).map(p => '<li class="row" style="justify-content:space-between;padding:10px 0"><span>' + new Date(p.date).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ', ' + A.CAT_NAME[p.focus].toLowerCase() + '</span><span class="fine">' + p.mins + ' min, ' + p.blocks.filter(x => x.score != null).length + ' scored drills</span></li>').join('') + '</ul></div>';
+  if (practiceLog.length) html += '<div class="block"><h2>Recent practice</h2><ul class="list">' + practiceLog.slice(0, 6).map(p => '<li class="row" style="justify-content:space-between;padding:var(--space-3) 0"><span>' + new Date(p.date).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ', ' + A.CAT_NAME[p.focus].toLowerCase() + '</span><span class="fine">' + p.mins + ' min, ' + p.blocks.filter(x => x.score != null).length + ' scored drills</span></li>').join('') + '</ul></div>';
   b.innerHTML = html;
   b.querySelectorAll('[data-sess]').forEach(x => x.onclick = () => startSession(weekPlan.sessions[+x.dataset.sess]));
   b.querySelector('#setupBtn').onclick = openSetup;
@@ -875,9 +934,9 @@ function openSetup() {
   const draw = b => {
     const places = (key) => Object.keys(D.PLACES).map(p => '<button data-pl="' + key + ':' + p + '" aria-pressed="' + s[key].includes(p) + '">' + D.PLACES[p] + '</button>').join('');
     b.innerHTML = '<h3>Practice setup</h3>'
-      + '<div class="stepper"><span>Goal handicap</span><div class="ctl"><button data-st="goal:-1">−</button><span class="val">' + s.goal + '</span><button data-st="goal:1">+</button></div></div>'
-      + '<div class="stepper"><span>Minutes a week</span><div class="ctl"><button data-st="mins:-15">−</button><span class="val">' + s.mins + '</span><button data-st="mins:15">+</button></div></div>'
-      + '<div class="stepper"><span>Sessions a week</span><div class="ctl"><button data-st="sessions:-1">−</button><span class="val">' + s.sessions + '</span><button data-st="sessions:1">+</button></div></div>'
+      + '<div class="stepper"><span>Goal handicap</span><div class="ctl"><button data-st="goal:-1" aria-label="Less">−</button><span class="val">' + s.goal + '</span><button data-st="goal:1" aria-label="More">+</button></div></div>'
+      + '<div class="stepper"><span>Minutes a week</span><div class="ctl"><button data-st="mins:-15" aria-label="Less">−</button><span class="val">' + s.mins + '</span><button data-st="mins:15" aria-label="More">+</button></div></div>'
+      + '<div class="stepper"><span>Sessions a week</span><div class="ctl"><button data-st="sessions:-1" aria-label="Less">−</button><span class="val">' + s.sessions + '</span><button data-st="sessions:1" aria-label="More">+</button></div></div>'
       + '<div class="lbl">Season</div><div class="seg wide">' + [['auto', 'Auto'], ['outdoor', 'Outdoor'], ['indoor', 'Indoor']].map(([k, n]) => '<button data-season="' + k + '" aria-pressed="' + (s.season === k) + '">' + n + '</button>').join('') + '</div>'
       + '<p class="fine">Auto treats November to March as indoor season.</p>'
       + '<div class="lbl">Where you practise outdoors</div><div class="seg wrap">' + places('out') + '</div>'
@@ -916,14 +975,14 @@ function renderSession() {
   const blk = sess.plan.blocks[sess.i], d = D.byId[blk.id], n = sess.plan.blocks.length;
   const mm = Math.floor(sess.left / 60), ss = sess.left % 60;
   const sc = sess.scores[blk.id], prev = lastScore(blk.id);
-  let html = '<div class="backbar"><button class="btn small quiet" id="sxit">‹ End</button><span class="fine">Drill ' + (sess.i + 1) + ' of ' + n + '</span></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" id="sxit">' + BACK + 'End</button><span class="fine">Drill ' + (sess.i + 1) + ' of ' + n + '</span></div>';
   html += '<h1 class="dname">' + esc(d.name) + '</h1><p class="fine">' + (A.CAT_NAME[d.cat] || 'Warm-up') + ', ' + blk.mins + ' min</p>';
   html += '<div class="timer' + (sess.left === 0 ? ' up' : '') + '">' + mm + ':' + String(ss).padStart(2, '0') + '</div>';
-  html += '<div class="row"><button class="btn ' + (sess.running ? 'quiet' : 'flag') + '" id="tgo">' + (sess.running ? 'Pause' : sess.left === blk.mins * 60 ? 'Start timer' : 'Resume') + '</button></div>';
+  html += '<div class="row"><button class="btn ' + (sess.running ? 'quiet' : 'accent') + '" id="tgo">' + (sess.running ? 'Pause' : sess.left === blk.mins * 60 ? 'Start timer' : 'Resume') + '</button></div>';
   html += '<ol class="steps">' + d.steps.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>';
   if (d.score) {
     const v = sc == null ? (prev != null ? prev : Math.round(d.score.target)) : sc;
-    html += '<div class="stepper"><span>' + esc(d.score.label) + '<small style="display:block;color:var(--muted);font-size:13px">Target ' + d.score.target + (prev != null ? ', last time ' + prev : '') + '</small></span><div class="ctl"><button data-sc="-1">−</button><span class="val">' + v + '</span><button data-sc="1">+</button></div></div>';
+    html += '<div class="stepper"><span>' + esc(d.score.label) + '<small class="fine" style="display:block">Target ' + d.score.target + (prev != null ? ', last time ' + prev : '') + '</small></span><div class="ctl"><button data-sc="-1" aria-label="Lower score">−</button><span class="val">' + v + '</span><button data-sc="1" aria-label="Higher score">+</button></div></div>';
     if (sc == null) html += '<p class="fine">Adjust the number to record your score. It saves when you move on.</p>';
   }
   html += '<div class="row" style="margin-top:18px">' + (sess.i > 0 ? '<button class="btn quiet" id="sprev">Previous</button>' : '') + '<button class="btn primary" id="snext">' + (sess.i === n - 1 ? 'Finish session' : 'Next drill') + '</button></div>';
@@ -961,9 +1020,9 @@ function endSession(save) {
       blocks: sess.plan.blocks.map(x => ({ id: x.id, cat: D.byId[x.id].cat, mins: x.mins, score: sess.scores[x.id] == null ? null : sess.scores[x.id] }))
     });
     store.set('cad.practice', practiceLog);
-    toast('Session saved');
   }
   sess = null; show('game');
+  if (save) toast('Session saved');
 }
 
 /* ---------- simulator data ---------- */
@@ -1057,7 +1116,7 @@ function bagCheck() {
   const pick = Object.fromEntries(rows.map(c => [c.name, true]));
   const draw = b => {
     b.innerHTML = '<h3>Bag check</h3><p class="sub">Median carry from your sim sessions in the last 200 days. Indoor numbers can run a little long or short of the course, so update the ones that look right.</p><table><tr><th>Club</th><th>Bag</th><th>Sim</th><th>Shots</th><th>Update</th></tr>'
-      + rows.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + c.carry + '</td><td>' + Math.round(st[c.name].carry) + '</td><td>' + st[c.name].n + '</td><td><input type="checkbox" data-c="' + esc(c.name) + '"' + (pick[c.name] ? ' checked' : '') + ' style="width:22px;height:22px"></td></tr>').join('')
+      + rows.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + c.carry + '</td><td>' + Math.round(st[c.name].carry) + '</td><td>' + st[c.name].n + '</td><td><label class="cb"><input type="checkbox" data-c="' + esc(c.name) + '"' + (pick[c.name] ? ' checked' : '') + ' aria-label="Update ' + esc(c.name) + '"></label></td></tr>').join('')
       + '</table><div style="height:16px"></div><button class="btn primary" id="upd">Update selected clubs</button><div style="height:8px"></div><button class="btn quiet" id="skip">Keep my numbers</button>';
     b.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { pick[x.dataset.c] = x.checked; });
     b.querySelector('#upd').onclick = () => {
@@ -1080,7 +1139,7 @@ function simBlock() {
       const s = st[n];
       const spread = s.offSd != null ? '±' + Math.round(2 * s.offSd) : '–';
       const lean = s.offMean == null || Math.abs(s.offMean) < 2 ? 'none' : Math.round(Math.abs(s.offMean)) + (s.offMean < 0 ? ' L' : ' R');
-      return '<tr><td>' + esc(n) + '</td><td>' + s.n + '</td><td>' + Math.round(s.carry) + (s.carrySd != null ? '<small style="color:var(--muted)"> ±' + Math.round(2 * s.carrySd) + '</small>' : '') + '</td><td>' + spread + '</td><td>' + lean + '</td></tr>';
+      return '<tr><td>' + esc(n) + '</td><td>' + s.n + '</td><td>' + Math.round(s.carry) + (s.carrySd != null ? '<small class="fine"> ±' + Math.round(2 * s.carrySd) + '</small>' : '') + '</td><td>' + spread + '</td><td>' + lean + '</td></tr>';
     }).join('') + '</table>';
     const drv = st[settings.bag.find(c => /driver/i.test(c.name)) ? settings.bag.find(c => /driver/i.test(c.name)).name : 'Driver'];
     if (drv && drv.aoa != null) html += '<p>Driver attack angle ' + (drv.aoa >= 0 ? '+' : '−') + Math.abs(drv.aoa).toFixed(1) + '°, upward on ' + Math.round(drv.aoaPos * 100) + '% of swings' + (drv.smash ? '. Smash factor ' + drv.smash.toFixed(2) : '') + '.</p>';
