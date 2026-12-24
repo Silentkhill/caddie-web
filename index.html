@@ -34,10 +34,6 @@
   --radius-0: 0; --radius-s: 4px; --radius-m: 10px; --radius-l: 16px;
   --sheet-shadow: 0 -4px 16px rgba(0,0,0,.12); --sheet-edge: transparent;
   --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px);
-  /* Old names still read by drawMap in app.js. The map style block replaces them. */
-  --flag: var(--accent); --flag-ink: var(--on-accent);
-  --rough: #6E8F52; --fairway: #A3C46F; --green: #BFE08F; --fringe: #8FB664; --tee: #B4D27E;
-  --sand: #EADFBC; --water: #4E86A6; --woods: #3E5C38; --path: #D9D4C4;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -104,7 +100,7 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .holeid .meta { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: 1.2; min-width: 0; }
 .holeid .meta b { font-weight: 700; color: var(--on-sign); white-space: nowrap; }
 .holeid .meta span { color: var(--on-sign-muted); white-space: nowrap; }
-#mapwrap { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: manipulation; background: var(--rough); }
+#mapwrap { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: manipulation; background: var(--map-rough); }
 #map { width: 100%; height: 100%; display: block; }
 .mapbtns { position: absolute; left: var(--space-3); bottom: var(--space-3); z-index: 4; display: flex; flex-direction: column; gap: var(--space-2); }
 .mapbtns button { width: 48px; height: 48px; display: grid; place-items: center; background: var(--overlay); color: var(--on-overlay); border-radius: var(--radius-m); }
@@ -230,6 +226,22 @@ td:first-child, th:first-child { text-align: left; }
 .timer.up { color: var(--danger); }
 .steps { padding-left: 22px; margin: var(--space-5) 0; } .steps li { margin-bottom: var(--space-3); line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .sheet, .scrim, .toast { transition: none !important; } }
+
+/* Map token block, owned by course-cartographer. Values from DESIGN.md "Map colours"; drawMap in app.js reads them. */
+:root {
+  --map-rough: #6B8C4F; --map-fairway: #A6C76F; --map-mow: rgba(255,255,255,.07); --map-green: #C8E79A; --map-fringe: #6E9A4A;
+  --map-tee: #B4D27E; --map-sand: #F1E7C6; --map-sand-edge: #8A7440; --map-water: #235B88; --map-water-edge: rgba(255,255,255,.45);
+  --map-woods: #34522F; --map-path: #DAD4C2; --map-line: rgba(255,255,255,.55); --map-ink: #0E1511; --map-halo: rgba(14,21,17,.55);
+  --map-label: #FFFFFF; --map-pin: #B8241A; --map-oval-fill: rgba(242,193,46,.18);
+  --marker-100: #D7372B; --marker-150: #FFFFFF; --marker-200: #2F6FD0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --map-rough: #4A673A; --map-fairway: #789A50; --map-mow: rgba(255,255,255,.05); --map-green: #9EC474; --map-fringe: #557D3B;
+    --map-tee: #86A85C; --map-sand: #CDBF96; --map-sand-edge: #6E5E36; --map-water: #1D4A6E; --map-woods: #263B22; --map-path: #9F9A8B;
+  }
+}
+/* End of the map token block. */
 </style>
 </head>
 <body>
