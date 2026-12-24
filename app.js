@@ -55,7 +55,7 @@ function toast(msg, action) {
   if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('on'); };
   /* on the play screen the toast docks over the club and advice row, elsewhere it sits at the bottom */
   if ($('#play').classList.contains('on')) {
-    const r = $('#cadMain').getBoundingClientRect();
+    const r = ($('#cadMain').hidden ? $('#cadHint') : $('#cadMain')).getBoundingClientRect();
     t.style.bottom = Math.max(0, innerHeight - r.bottom) + 'px'; t.style.minHeight = Math.max(56, Math.round(r.height)) + 'px';
   } else { t.style.bottom = ''; t.style.minHeight = ''; }
   t.classList.add('on');
@@ -70,11 +70,12 @@ function openSheet(html, bind, kind) {
   $('#scrim').className = 'scrim' + (kind ? ' course' : '');
   $('#sheetBody').innerHTML = html;
   toastOff();
+  $('#mapwrap').classList.toggle('mapwrap-sheet', !!kind);
   $('#scrim').classList.add('on'); sh.classList.add('on');
   if (bind) bind($('#sheetBody'));
 }
 function closeSheet() {
-  $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on');
+  $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); $('#mapwrap').classList.remove('mapwrap-sheet');
   if (toastPending) { const p = toastPending; toastPending = null; toast(p[0], p[1]); }
 }
 $('#scrim').onclick = closeSheet;
@@ -279,6 +280,7 @@ function pickHoleByPosition() {
   if (best >= 0) holeIdx = best;
 }
 let autoHolePrompted = -1;
+function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
 function autoHole() {
   if (!round || simPos) return;
   const next = C.holes[holeIdx + 1];
@@ -289,7 +291,7 @@ function autoHole() {
   else if (autoHolePrompted !== holeIdx) {
     autoHolePrompted = holeIdx;
     const here = holeIdx;
-    toast('On the hole ' + (next.n || holeIdx + 2) + ' tee?', { label: 'Score hole ' + (hole().n || holeIdx + 1), fn: () => { if (holeIdx === here) openLog(false); } });
+    toast('On the ' + ordinal(next.n || holeIdx + 2) + ' tee?', { label: 'Score hole ' + (hole().n || holeIdx + 1), fn: () => { if (holeIdx === here) openLog(false); } });
   }
 }
 
@@ -364,6 +366,7 @@ async function needElev(points) {
 /* ---------- hole navigation ---------- */
 function goHole(i) {
   if (i < 0 || i >= C.holes.length) return;
+  toastOff();
   holeIdx = i; target = null; simPos = null; mode = null; zoom = 'auto'; planRes = null; planKey = '';
   if (round) { round.holeIdx = i; saveRound(); }
   setModeButtons();
@@ -381,12 +384,13 @@ function setModeButtons() {
   set('#zoomBtn', zoom === 'green' ? 'Whole hole' : 'Green view', zoom === 'green' ? 'hole' : 'green');
   set('#pinBtn', 'Move pin', 'pin');
   set('#meBtn', sim ? 'Use GPS' : 'Plan from a spot', sim ? 'gps' : 'spot');
-  const hint = $('#hint');
-  hint.hidden = !mode;
-  hint.classList.toggle('pin', mode === 'pin');
-  hint.textContent = mode === 'pin' ? 'Tap the green to move the pin' : mode === 'me' ? 'Tap where you will hit from' : '';
+  $('#cadMain').hidden = !!mode;
+  $('#cadHint').hidden = !mode;
+  $('#hintText').textContent = mode === 'pin' ? 'Tap the green to move the pin' : mode === 'me' ? 'Tap where you will hit from' : '';
+  if (mode) toastOff();
 }
 $('#zoomBtn').onclick = () => { zoom = zoom === 'green' ? 'auto' : 'green'; setModeButtons(); renderPlay(); };
+$('#hintCancel').onclick = () => { mode = null; setModeButtons(); };
 $('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); };
 $('#meBtn').onclick = () => {
   if (simPos) { simPos = null; mode = null; planKey = ''; setModeButtons(); renderPlay(); return; }
@@ -643,7 +647,7 @@ function drawMap(h, O, oMode) {
   out += seg(pp, [top[0], top[1] - 0.5 * u], 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(pp, top, 'stroke="#fff" stroke-width="' + px(2) + '"')
     + '<path d="M' + n1(top[0]) + ' ' + n1(top[1]) + 'l' + n2(13 * u) + ' ' + n2(4.5 * u) + 'l' + n2(-13 * u) + ' ' + n2(4.5 * u) + 'z" fill="var(--map-pin)" stroke="#fff" stroke-width="' + px(1) + '" stroke-linejoin="round"/>'
     + circ(pp, 2.5 * u, 'fill="#fff" stroke="' + INK + '" stroke-width="' + px(1) + '"');
-  /* spot target (Plan from a spot) */
+  /* target point (tap with no tool on) */
   if (t) {
     const d1 = yd(E.dist(O, target)), d2 = yd(E.dist(target, pin));
     const legs = '<polyline points="' + [g, t, pp].map(p => n1(p[0]) + ',' + n1(p[1])).join(' ') + '" fill="none" stroke-linejoin="round" ';
@@ -736,32 +740,34 @@ function noteLine(notes) {
   const n = (w.length ? w : notes).slice(0, 2).map(x => x.label + ' ' + x.side);
   return n.join(', ');
 }
+function plData(pl, e) {
+  const wind = !!(e && e.wind), temp = !!(e && e.tempC != null), elev = !!(e && e.elevO != null && e.elevT != null);
+  return { wind, temp, elev, any: wind || temp || elev };
+}
 function renderCaddie(O) {
   const clubEl = $('#cadClub'), textEl = $('#cadText');
   const r = planRes;
   if (!r) { clubEl.textContent = '…'; textEl.textContent = 'Reading the hole'; return; }
   if (r.kind === 'error') { clubEl.textContent = '?'; textEl.textContent = 'Caddie error: ' + r.msg; return; }
-  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; textEl.innerHTML = 'Inside 15 ft, firm enough to finish past the hole. Outside 30 ft, the job is a tap-in second putt.'; return; }
+  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; textEl.textContent = 'Firm enough to finish past the hole.'; return; }
   if (r.kind === 'none') { clubEl.textContent = '–'; textEl.textContent = 'No shot found from here. Check your bag distances.'; return; }
   const B = r.best;
   if (r.kind === 'approach') {
     const name = (r.partial ? 'Soft ' : '') + r.club.name;
-    clubEl.innerHTML = esc(name) + '<small>plays ' + Math.round(B.pl.plays) + '</small>';
+    const dat = plData(B.pl, envFor(O, pinOf()));
+    const sub = !settings.playsLike ? 'to ' + Math.round(B.pl.raw) : dat.any ? 'plays ' + Math.round(B.pl.plays) : 'no weather data';
+    clubEl.innerHTML = esc(name) + '<small>' + sub + '</small>';
     const sw = sideWords(B.la, B.al);
-    const saved = r.flag ? r.flag.e - B.e : 0;
-    let line = sw.length ? 'Aim ' + sw.join(' and ') + ' of the flag.' : 'Go at the flag.';
-    if (saved >= 0.05) line += ' Better than going at the flag.';
+    let line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? 'Aim ' + sw[0] + ' of the flag.' : 'Aim ' + sw.join(', ') + '.';
     const nl = noteLine(r.notes);
-    textEl.innerHTML = esc(line) + (nl ? ' <span class="note">' + esc(nl) + '</span>' : '');
+    textEl.innerHTML = esc(line) + (nl ? '<span class="note">' + esc(nl) + '</span>' : '');
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const la = B.la;
-    let line = Math.abs(la) < 3 ? 'Aim down the centre line.' : 'Aim ' + Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + ' of the centre line.';
-    if (B.pWet >= 0.04) line += ' ' + Math.round(B.pWet * 100) + '% of shots find trouble.';
-    else if (B.pFair) line += ' ' + Math.round(B.pFair * 100) + '% finish in the fairway.';
+    const line = Math.abs(la) < 3 ? 'Aim down the centre line.' : 'Aim ' + Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + '.';
     let note = '';
-    if (r.window) note = r.window.uniform ? 'Fairway is about ' + Math.round(r.window.w) + ' yd wide through your landing area' : 'Widest fairway: ' + r.window.from + ' to ' + r.window.to + ' yd, ' + Math.round(r.window.w) + ' yd across';
-    textEl.innerHTML = esc(line) + (note ? ' <span class="note">' + esc(note) + '</span>' : '');
+    if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest fairway ' + r.window.from + ' to ' + r.window.to + ' yd';
+    textEl.innerHTML = esc(line) + (note ? '<span class="note">' + esc(note) + '</span>' : '');
   }
 }
 $('#cadMain').onclick = () => {
@@ -771,12 +777,19 @@ $('#cadMain').onclick = () => {
   const sgn = v => (v >= 0 ? '+' : '') + Math.round(v);
   let html = '<h3>' + esc(r.kind === 'approach' ? (r.partial ? 'Soft ' : '') + r.club.name : r.club.name) + '</h3><dl class="detail">';
   if (r.kind === 'approach') {
-    html += '<dt>Distance</dt><dd>' + Math.round(pl.raw) + ' to your aim point. Plays ' + Math.round(pl.plays) + '.';
-    if (settings.playsLike) {
-      const hasElev = Object.keys(env.elev).some(k => env.elev[k] != null);
-      html += '<br>' + (env.wind ? 'Wind ' + sgn(pl.wind) + ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')' : 'Wind adjustment is off, no weather data')
-        + ', ' + (env.tempC != null ? 'temperature ' + sgn(pl.temp) + ' (' + Math.round(env.tempC) + '°C)' : 'temperature adjustment is off')
-        + ', ' + (hasElev ? 'elevation ' + sgn(pl.elev) : 'elevation adjustment is off') + '.';
+    html += '<dt>Distance</dt><dd>' + Math.round(pl.raw) + ' to your aim point.';
+    if (!settings.playsLike) html += ' Plays-like yardage is off in Settings.';
+    else {
+      const dat = plData(pl, envFor(originInfo().p, pinOf()));
+      if (!dat.any) html += ' No weather or elevation data yet, so no plays-like change.';
+      else {
+        const parts = [];
+        if (dat.wind) parts.push('wind ' + sgn(pl.wind) + ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')');
+        if (dat.temp) parts.push('temperature ' + sgn(pl.temp) + ' (' + Math.round(env.tempC) + '°C)');
+        if (dat.elev) parts.push('elevation ' + sgn(pl.elev));
+        const miss = [!dat.wind && 'wind', !dat.temp && 'temperature', !dat.elev && 'elevation'].filter(Boolean);
+        html += ' Plays ' + Math.round(pl.plays) + ': ' + parts.join(', ') + '.' + (miss.length ? ' No ' + miss.join(' or ') + ' data.' : '');
+      }
     }
     html += '</dd>';
     const sw = sideWords(B.la, B.al);
@@ -808,9 +821,9 @@ function renderPlay() {
   $('#hSub').textContent = yd(h.length) + ' yd' + (h.hcp ? ' · Hcp ' + h.hcp : '');
   /* yardage row */
   const fb = E.frontBack(O, h.green ? E.centroid(h.green.outer[0]) : pin, h.green);
-  let centre = yd(E.dist(O, pin)), l1 = 'Back', v1 = fb && fb.back ? yd(fb.back) : '–', two = true, v2 = fb ? yd(fb.front) : '–';
-  if (target) { centre = yd(E.dist(O, target)); l1 = 'To pin'; v1 = yd(E.dist(target, pin)); two = false; }
-  $('#yC').textContent = centre; $('#yL1').textContent = l1; $('#yV1').textContent = v1; $('#yV2').textContent = v2;
+  let centre = yd(E.dist(O, pin)), l1 = 'Back', v1 = fb && fb.back ? yd(fb.back) : '–', two = true, l2 = 'Front', v2 = fb ? yd(fb.front) : '–';
+  if (target) { l1 = 'Target'; v1 = yd(E.dist(O, target)); two = true; l2 = 'To pin'; v2 = yd(E.dist(target, pin)); }
+  $('#yC').textContent = centre; $('#yL1').textContent = l1; $('#yV1').textContent = v1; $('#yV2').textContent = v2; $('#yL2').textContent = l2;
   $('#yR2').hidden = !two;
   $('#yC').classList.toggle('stale', info.mode === 'gps' && (!!gpsErr || gpsStale()));
   if (info.mode === 'gps') {
@@ -818,7 +831,7 @@ function renderPlay() {
     if (gpsErr) setGps('No GPS', true);
     else if (a > 15) setGps('Weak GPS ±' + a + ' yd', true);
     else setGps('GPS ±' + a + ' yd', false);
-  } else if (info.mode === 'sim') setGps('Planning from a spot', true);
+  } else if (info.mode === 'sim') setGps('From a spot', true);
   else if (gpsErr) setGps(gpsErr, true);
   else setGps(pos ? 'Tee view, not on this hole' : 'Starting GPS', false);
   drawMap(h, O, info.mode);
