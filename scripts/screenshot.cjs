@@ -60,6 +60,9 @@ const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']], ['
       await shot('06c-plan-spot');
       await page.evaluate(() => { document.getElementById('meBtn').click(); goHole(2); });
       await shot('06d-par3-tee');
+      /* tap the map with no tool on: a target point, distance to it and on to the pin */
+      { const box = await page.locator('#map').boundingBox(); await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5); }
+      await shot('06e-target');
       await page.evaluate(() => { openCard(); });
       await shot('07-scorecard');
       await page.evaluate(() => { closeSheet(); show('game'); });

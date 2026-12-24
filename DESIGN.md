@@ -2,6 +2,8 @@
 
 Owner: design lead. Written 24 December 2026 from the 40 screenshots in shots/ (taken after the issue 1 fix), shots/REPORT.md and the stylesheet in index.html.
 
+Revised 24 December 2026 after review round 1 (shots/REVIEW-1.md). Rules changed by that review are marked "V1" with the item number, for example "V1-3".
+
 This file is the source of truth for how cAddIe looks. ui-engineer maps it to CSS; nothing here is code. Where a rule fixes an issue in shots/REPORT.md, the issue number is given as "fixes R2" (REPORT.md issue 2).
 
 **Token names.** Every token below is written without its CSS prefix, the same way REPORT.md does it. Each one becomes a custom property of the same name in the one `:root` block in index.html, with the dark values in the `prefers-color-scheme: dark` block. Example: the token `surface` is the custom property surface, read with `var()`. Map tokens are used by drawMap in app.js the same way.
@@ -60,7 +62,7 @@ All text pairs are measured in the contrast table at the end of this file. Every
 
 | Token | Light | Dark | Role |
 |:-|:-|:-|:-|
-| overlay | `rgba(19,32,26,.90)` | same | Plate behind the map tools and the mode hint. (The map credit uses a lighter plate of map-ink at 70%.) White text on it is at least 12.5:1 even over white map features. |
+| overlay | `rgba(19,32,26,.90)` | same | Plate behind the map tools. (The map credit uses a lighter plate of map-ink at 70%.) White text on it is at least 12.5:1 even over white map features. |
 | on-overlay | `#FFFFFF` | same | Text and icons on overlay. |
 | toast | `#13201A` | `#13201A` | Toast background. Fixed dark in both schemes; in dark it gets a 1 px line-strong border (fixes R3: was near-white in dark). |
 | on-toast | `#F5F3EA` | same | Toast message. The toast action uses accent (10:1). |
@@ -131,7 +133,7 @@ Rules:
 |:-|:-|:-|:-|
 | fs-timer | 96 / 1 | num 800 | Practice timer. |
 | fs-yardage | 64 / .9 (56 at 340 px wide or less) | num 800 | Centre of the green yardage in the caddie panel. The one bold thing on the play screen. |
-| fs-wordmark | 56 / .9 | num 800 | Wordmark on home. |
+| fs-wordmark | 56 / 1 | ui 700 | Wordmark on home (V1-7: was num 800). |
 | fs-hole | 44 / .85 | num 800 | Hole number on the tee sign, stepper values. |
 | fs-title | 34 / 1 (30 at 340 px wide or less) | num 800 | Screen titles (My game, Bag and settings) and sheet titles (Hole 1, par 4). Fixes R12 on SE. |
 | fs-club | 32 / .95 | num 800 | Club in the caddie panel. |
@@ -145,7 +147,7 @@ Rules:
 
 ### Wordmark (fixes R15)
 
-"cAddIe" in font-num 800 at fs-wordmark, ink, with the A and the I set in danger. The two coloured letters pair up and read as "AI", so the capital I no longer passes for an l. Tested in a render: plain it reads "cAddle", coloured it reads "cAddIe". Do not mix in a second font for the I; the cap heights do not match.
+"cAddIe" in font-ui 700 at fs-wordmark, letter spacing -0.01em, ink, with the A and the I set in danger (V1-7). Atkinson Hyperlegible Next draws the capital I with serifs and the l with a tail, which is the reason it was chosen for the UI; that is what makes the I read as an I. Colour alone did not do it: in round 1 the Big Shoulders I was still a plain stroke the height of the d, and the word still read "cAddle" (iphone-light-01-home). Set the whole word in one face; do not mix a second font in for the I alone, because the cap heights do not match. Big Shoulders stays for numbers.
 
 ## Spacing
 
@@ -185,12 +187,12 @@ Circles are kept for points on the map (golfer, aim marker, pin cup, distance ma
 
 ## The play screen
 
-The play screen is three bands stacked top to bottom with no overlap between them. The map in the middle is clear of panels: nothing solid sits over it except one narrow tool column, a mode hint while a tool is on, and the credit.
+The play screen is three bands stacked top to bottom with no overlap between them. The map in the middle is clear of panels: nothing solid sits over it except one narrow tool column and the credit.
 
 From the top:
 
 1. **Tee sign header**, sign fill, safe area + 64 px.
-2. **Map**, everything left over. Only the tool column and its mode hint (bottom left) and the credit (bottom right) sit on it.
+2. **Map**, everything left over. Only the tool column (bottom left) and the credit (bottom right) sit on it.
 3. **Caddie panel**, surface fill, about 214 px + safe area: the yardage row, the club and advice row, then Log shot, Score and Card.
 
 On iPhone 15 Pro this leaves the map about 380 px tall and fully clear; on SE about 290 px. Today the map is taller but its top 200 px on the right and its bottom left third are covered, so the clear area is about the same, and now the green is never under anything (fixes R2).
@@ -206,12 +208,12 @@ On iPhone 15 Pro this leaves the map about 380 px tall and fully clear; on SE ab
 ### Map
 
 - Fills the space between the header and the caddie panel. Square corners. The caddie panel no longer overlaps it (the old minus 14 px margin goes), so the golfer marker, the tools and the credit are never tucked under the panel (fixes R7).
-- **Safe frame.** computeViewBox fits the green, the pin, the aim marker, the shot pattern oval and the golfer inside the map rectangle inset by 16 px top, 16 px right, 16 px bottom and 72 px left (12 px inset, 48 px tool column, 12 px gap). Nothing it must show can land under the tool column or the credit (fixes R2).
+- **Safe frame.** computeViewBox fits the green, the pin, the aim marker, the shot pattern oval and the golfer inside the map rectangle inset by 16 px top, 16 px right, 24 px bottom and 72 px left (12 px inset, 48 px tool column, 12 px gap). The bottom is 24, not 16, so a mark never lands under the credit (V1: matches what drawMap does). Nothing it must show can land under the tool column or the credit (fixes R2).
 - Only these things may sit on the map:
-  1. **Map tools**, bottom left, inset 12 px. Three 48 by 48 buttons stacked with space-2 gaps (160 px tall, 48 px wide; the old block was 120 by 127 px). Each is overlay fill, radius-m, a 24 px on-overlay icon, an aria-label with the full name. Pressed: accent fill, on-accent icon. Order from the top: Green view (toggles to Whole hole), Move pin, Plan from a spot.
-  2. **Mode hint**, only while Move pin or Plan from a spot is on: one line of fs-small 600 on-overlay on an overlay plate, radius-m, 40 px tall, to the right of the tool column, bottom aligned with the pressed tool. It says what to do: "Tap the green to move the pin", "Tap where you will hit from". It names the mode, so the tool icons need no text.
-  3. **Map credit**, bottom right, inset 4 px: "© OpenStreetMap contributors" at fs-credit, on-overlay on a plate of map-ink at 70%, radius-s, 2 px by 6 px padding. Always visible during play; the licence asks for it (fixes R7).
-- Nothing else goes on the map. The yardage box, the GPS badge and the spot readout all move to the caddie panel.
+  1. **Map tools**, bottom left, inset 12 px. Three 48 by 48 buttons stacked with space-2 gaps (160 px tall, 48 px wide; the old block was 120 by 127 px). Each is overlay fill, radius-m, a 24 px on-overlay icon, an aria-label with the full name. Pressed: accent fill, on-accent icon. Order from the top: Green view (toggles to Whole hole), Move pin, Plan from a spot. While a course sheet is open the tool column is hidden: the scrim blocks it anyway, and a half-covered button peeking over the sheet edge is clutter (V1-9).
+  2. **Map credit**, bottom right, inset 4 px: "© OpenStreetMap contributors" at fs-credit, on-overlay on a plate of map-ink at 70%, radius-s, 2 px by 6 px padding. Always visible during play; the licence asks for it (fixes R7).
+- Nothing else goes on the map. The yardage box, the GPS badge, the target readout and the mode hint all live in the caddie panel.
+- **Mode hint (V1-5).** While Move pin or Plan from a spot is on, the hint takes the place of the club and advice row in the caddie panel, not a plate on the map. In round 1 the map plate sat on top of the credit (06b) and, on a tee shot, would have covered the golfer. The row shows the instruction at fs-body 600 ink, "Tap the green to move the pin" or "Tap where you will hit from", and a quiet "Cancel" button at its right end, at least 48 by 48 px, which turns the tool off. The advice it hides is about to change anyway, because a new pin or a new spot means a new plan. Turning a tool on removes any toast. The pressed tool (accent fill) marks the mode on the map, so the tool icons still need no text.
 
 ### Caddie panel
 
@@ -220,10 +222,16 @@ Solid surface, radius-0, a 1 px line along the top edge, 12 px top padding, 16 p
 1. **Yardage row**, 64 px tall.
    - Left: the centre yardage at fs-yardage in ink. This is the number a golfer looks for first, so it gets the strongest pair in the app (16:1 in light) and the bottom third of the screen, near the thumb and next to the club.
    - Beside it, space-3 gap, a two line column: "Back" over "Front", each label at fs-small muted with the number at fs-num ink after it. Back is on top, the way the green is drawn.
-   - Right edge: GPS status at fs-small muted, top aligned: "GPS ±4 yd". When accuracy is worse than 15 yd or the fix is lost, it becomes a chip: accent fill, on-accent text, radius-s, "Weak GPS ±25 yd" or "No GPS". When the fix is older than 30 seconds the centre yardage turns muted so a stale number never looks live. This replaces the map badge (fixes R4 and the buried badge in R1).
-   - Plan from a spot: the centre number becomes the distance to the spot and the column becomes "To pin" with the spot to pin distance. This replaces the yellow target readout over the map.
-2. **Club and advice row.** Club at fs-club ink with "plays 158" under it at fs-small muted. To its right the advice at fs-body ink, at most two lines, and the hazard note after it in muted ("Water right"). The full text lives in the caddie detail sheet; tapping the row opens it. space-3 above and below.
-3. **Actions.** Log shot (accent), Score and Card (quiet), grid 1.4fr 1fr 1fr, space-2 gaps, tap-primary tall, radius-m. Log shot is the only yellow fill on the screen.
+   - Right edge: GPS status at fs-small muted, top aligned: "GPS ±4 yd". When accuracy is worse than 15 yd or the fix is lost, it becomes a chip: accent fill, on-accent text, radius-s, "Weak GPS ±25 yd" or "No GPS". When the fix is older than 30 seconds the centre yardage turns muted so a stale number never looks live. This replaces the map badge (fixes R4 and the buried badge in R1). Every chip is one line (no wrapping).
+   - **The centre number always means the same thing (V1-3):** the distance from where you are planning to the middle of the green. It never silently switches to another distance. A golfer glances at it for half a second; if its meaning can change, it will be misread.
+   - The app has two separate ideas here, and they must stay separate (V1-3; the first version of this file merged them by mistake):
+     - **Plan from a spot** (the third map tool). Moves the golfer's origin to a tapped spot, as if you were standing there; the caddie plans from it. The yardage row reads exactly as it does on GPS (centre, Back, Front), measured from the spot. The GPS status becomes the chip "From a spot" (accent fill, on-accent text, one line). The club and advice row is the plan from the spot. On the map the golfer marker turns accent and sits on the spot. The pressed tool turns into "Use GPS" (aria-label, GPS icon); tapping it returns to the real position.
+     - **Target point** (tap the map with no tool on). A rangefinder check: how far to that point, and from there to the pin. It does not move the origin or change the plan. The centre number and the GPS status stay as they are. The Back and Front column becomes "Target" with the distance from the origin to the target, over "To pin" with the distance from the target to the pin, each label at fs-small muted with its number at fs-num ink. On the map: the target ring and the two leg distances (see "The hole map"). Tapping the target again, or changing hole, clears it.
+     - Both can be on at once: the target legs then start at the spot.
+2. **Club and advice row.** Club at fs-club ink with one line under it at fs-small muted. To its right the advice at fs-body ink and the hazard note in muted. The full text lives in the caddie detail sheet; tapping the row opens it. space-3 above and below.
+   - **Under the club (V1-1):** "plays 163" only when at least one plays-like adjustment (wind, temperature, elevation) had data. When the plays-like setting is on but none had data, it says "no weather data". When the setting is off, it says "to 158" (the distance it is aimed at). Never show a plays-like number the app did not measure: "plays 158" next to 158 reads as "conditions checked, no change".
+   - **Advice wording (V1-2):** at most two short sentences, and they must fit in two lines on SE (about 26 characters a line) without an ellipsis. First the aim ("Aim 6 yd left of the flag.", "Aim down the centre line."), then the hazard or width note in muted, in short form: "Water right", "Fairway 38 yd wide", "Widest fairway 220 to 260 yd". Percentages and strokes ("74% finish in the fairway") belong in the caddie detail sheet, not here. The note starts on its own line when it wraps, with no leading space or indent. Nothing on the play screen ends in an ellipsis; a cut-off number ("38…") is worse than no number.
+3. **Actions.** Log shot (accent), Score and Card (quiet), grid 1.4fr 1fr 1fr, space-2 gaps, tap-primary tall, radius-m. Log shot is the only yellow button on the screen; the only other yellow fill allowed is a one-line status chip (weak GPS, From a spot).
 
 ### Toast (fixes R3)
 
@@ -231,7 +239,8 @@ Solid surface, radius-0, a 1 px line along the top edge, 12 px top padding, 16 p
 - On the play screen the toast docks over the club and advice row of the caddie panel, inset 12 px left and right. That row is the only place it may go: it never covers the map, the green or the yardage row, and its action lands in the bottom third under the thumb. The advice it hides is for a shot you are not ready to hit yet (you are walking to the next tee).
 - On every other screen it sits at the bottom, inset 12 px, above the safe area.
 - It belongs to the screen that raised it: it is removed on any screen change, and it never shows above an open sheet or scrim.
-- Copy: the action says what happens, "Score hole 1", not "Score this hole" (see R16).
+- Copy: the action says what happens, "Score hole 1", not "Score this hole" (see R16). The message uses the golfer's own words for where they are: "On the 3rd tee?" (ordinal, the way golfers say it), not "On the hole 3 tee?" (V1-6).
+- A hole change removes the toast, unless the toast is the one the hole change itself raised ("On to hole 3"). Once the golfer is on a new hole, the club and advice row under the toast is for the shot they are about to hit (V1-6).
 
 ### Sheets
 
@@ -239,6 +248,7 @@ Solid surface, radius-0, a 1 px line along the top edge, 12 px top padding, 16 p
 - Shadow in light only: 0 -4 px 16 px at 12% black. No shadows in dark; lightness and the edge do the work.
 - **Course sheets** (caddie detail, shot log, score, scorecard) use the lighter scrim of 25% so the map stays readable, and their top edge never rises above the header bottom + 96 px, so a strip of the hole stays in view as context.
 - **Caddie detail** opens at most to half the screen height, and computeViewBox refits the visible strip above it so the aim point and oval the text refers to stay in view (fixes R13). Its section labels (Distance, Aim, Why) are fs-small 600 muted, its text fs-body ink.
+- **Distance wording (V1-1).** "Off" only ever means the setting is off. Missing data is named as missing, once, in one short sentence, never as "off" and never as "+0". With plays-like on: list the adjustments that had data, then name what is missing. "158 to your aim point. Plays 163: wind +4 (18 km/h, into you), temperature +1 (12°C). No elevation data." With no data at all: "158 to your aim point. No weather or elevation data yet, so no plays-like change." With the setting off: "158 to your aim point. Plays-like yardage is off in Settings."
 - Table headers on course sheets use fs-small 600 muted (7:1 or better), not 12 px.
 - Off-course sheets use the full scrim and may rise to 88% of the screen.
 
@@ -269,14 +279,18 @@ The style is a yardage book drawn in colour: flat fills, no gradients, no 3D, no
 | Shot pattern oval | map-oval-fill | 2 px accent, dashed 5 on 4, over a 4 px solid map-halo | The halo keeps yellow visible on the light green, where plain yellow is 1.2:1. |
 | Aim marker | none | 7 px radius ring, 2.5 px accent over 4.5 px map-halo, 2 px centre dot in accent | |
 | Pin | | | 2 px white staff with a 1 px map-halo outline, 13 by 9 px map-pin flag with a 1 px white edge, 2.5 px white cup dot with a map-ink ring. Red pin, yellow aim: the two targets never get confused. |
-| Spot target (Plan from a spot) | white at 25% | 9 px radius, 2 px white | Distances on the two legs at 17 px font-ui 700, map-label with halo. |
-| Golfer | white (GPS) or accent (planning from a spot) | 8 px radius, 3 px map-ink ring | GPS accuracy circle: white at 15% with a 1 px white edge at 40%. Drawn last, always on top. |
+| Target point (tap with no tool on) | white at 25% | 9 px radius, 2 px white | White legs from the golfer to the target to the pin, 2 px over a 4 px map-halo. Distances on the two legs at 17 px font-ui 700, map-label with halo. Not part of Plan from a spot (V1-3). |
+| Golfer | white (GPS) or accent (Plan from a spot: the marker sits on the chosen spot) | 8 px radius, 3 px map-ink ring | GPS accuracy circle: white at 15% with a 1 px white edge at 40%, GPS only. Drawn last, always on top. |
 
 ### Distance markers and labels (fixes R9)
 
 - Markers sit on the centre line at 100, 150 and 200 yd from the pin, as 5 px radius discs with a 1.5 px map-ink ring: marker-100 red, marker-150 white, marker-200 blue. 250 is a short white tick with no disc. Golfers know these colours from the course itself. No markers in green view.
 - Labels are font-ui 700 at 15 px, tabular numerals, map-label with a map-halo stroke a quarter of the font size wide, painted under the fill. No Big Shoulders on the map: it is too condensed below 22 px.
-- A label goes 10 px to the side of its marker away from the aim point. If its box would touch the aim marker, the pin, the golfer or the oval's edge, it moves to the other side; if both sides collide, it is dropped. The aim marker always wins.
+- A label goes 10 px to the side of its marker away from the aim point. If its box would touch the aim marker, the pin or the golfer, it moves to the other side; if both sides collide, it is dropped. The aim marker always wins.
+- **The oval does not push labels off the map (V1-4).** On a tee shot the 200 and 250 marks fall in or beside the drive's oval, and those are the numbers a golfer wants there. If a label touches the oval's edge, it slides outward on the same side in 4 px steps, up to 24 px, until it clears the edge; only then does it try the other side. In round 1 the 250 label was dropped on both phones because it touched a 40 px oval on both sides.
+- A disc or tick is skipped only when its centre is within 9 px of the aim point (it would be hidden under the aim ring) or would sit under the golfer. Round 1 skipped anything within 15 px, which removed the 200 disc on hole 2.
+- **No mark without its number (V1-4).** If a label is dropped, its disc or tick is dropped too. A blue disc or a white tick with no number is a question the golfer cannot answer.
+- **Small oval (V1-4).** When the oval's short radius is under 14 px on screen (a long hole on SE), the aim marker is drawn as its centre dot only, without the ring. Otherwise the ring and the oval's dashes merge into one yellow blob (se-light-06-play-tee).
 - Labels draw after the oval, so the oval never hides a number.
 
 ### Dark map
@@ -311,7 +325,7 @@ Home, My game, practice session, settings, past rounds. Same tokens, quieter.
 - Sections: an fs-heading ink heading, then ruled rows. No boxed cards. Sessions on My game become scorecard blocks: a 2 px ink rule on top, the heading row, ruled drill rows, then the button. This replaces the identical rounded cards.
 - Lists: a line rule between rows and under the last row only, never above an empty list. Every list has a heading (fixes R14: the orphan rules on home). Rows are at least 56 px, title fs-body 600, sub-line fs-small muted, chevron icon in muted at the right.
 - One primary button per screen: on My game only the first session's Start button is primary, the rest are quiet.
-- Search row: the field must be allowed to shrink in its row (min-width 0) so the Search button stays inside the margin on SE (fixes R11).
+- Search row: the field must be allowed to shrink in its row (min-width 0) so the Search button stays inside the margin on SE (fixes R11). Its placeholder is "Course name" (V1-8): the button beside it already says Search, and the old "Search a course by name" was cut to "Search a course by n" on SE. The aria-label keeps the full "Search a course by name". Placeholders must fit the field at SE width, like every other string.
 - Settings: the line "Club distances in yards. Carry is in the air, roll is extra on the fairway." is body text in muted, not a heading (R16).
 - Resume round card on home: sign fill, on-sign text, accent button. It is the bold thing on home when a round is open.
 - Practice timer: fs-timer ink; when over time it turns danger.
@@ -321,7 +335,7 @@ Home, My game, practice session, settings, past rounds. Same tokens, quieter.
 | Screen | The bold thing | Everything else |
 |:-|:-|:-|
 | Home | The resume card if a round is open, else the wordmark | Find courses near me is primary green, the rest quiet. |
-| Play | Centre yardage, fs-yardage, ink on surface | Log shot is the only yellow fill. The tee sign is dark but quiet: small cream type. |
+| Play | Centre yardage, fs-yardage, ink on surface | Log shot is the only yellow button; a status chip is the only other yellow fill. The tee sign is dark but quiet: small cream type. |
 | Caddie detail | The club, fs-title | Plain text. |
 | Shot log | The grid of result buttons with their lie strips | Chips and the title stay neutral. |
 | Score sheet | The stroke count at fs-hole | |
@@ -351,6 +365,9 @@ Don't:
 - Don't use rounded boxes to group content. Use a heading and rules.
 - Don't use all caps eyebrow labels, gradient washes, emoji or icon-only buttons outside the tool column and hole chevrons.
 - Don't animate the map or the numbers.
+- Don't cut text with an ellipsis on the play screen or its sheets. Shorten the words instead.
+- Don't change what the centre yardage means. Other distances go in the column beside it.
+- Don't say a feature is "off" when it is on and only the data is missing.
 - Don't reuse the map's light fairway green for text or strips on white; use the lie tokens.
 
 ## Issue index
@@ -370,10 +387,22 @@ Don't:
 | R12 back bar on SE | Back button never shrinks, fs-title 30 on SE |
 | R13 caddie detail | Half height, lighter scrim, map refit above the sheet |
 | R14 home rules | Lists draw rules between and under rows only, every list has a heading |
-| R15 wordmark | A and I in danger |
+| R15 wordmark | A and I in danger, set in font-ui (V1-7) |
 | R16 strings | Toast action copy, settings line as body text, "yd" (other wording is for ui-engineer) |
 | R17 radii and strips | Four radius levels, straight strips |
 | R18 dark primary | primary token in course green |
+
+| REVIEW-1.md item | Changed rule |
+|:-|:-|
+| V1-1 plays-like wording | "Under the club" in the caddie panel, "Distance wording" in Sheets |
+| V1-2 advice cut off | "Advice wording" in the caddie panel, do and don't |
+| V1-3 spot and target merged | Caddie panel yardage row (two separate ideas, centre number fixed), map layer table |
+| V1-4 tee marks dropped | Distance markers and labels |
+| V1-5 mode hint over the credit | Mode hint moves to the caddie panel, safe frame bottom 24 |
+| V1-6 toast copy and lifetime | Toast |
+| V1-7 wordmark | Wordmark, fs-wordmark |
+| V1-8 search placeholder | Off-course screens, search row |
+| V1-9 tools over sheets | Map tools |
 
 New findings while writing this file, not in REPORT.md:
 - The old danger `#C8432B` was 4.40:1 on paper, below the 4.5:1 floor. The new danger passes at 6.0:1.
@@ -446,10 +475,10 @@ Computed with the WCAG 2 relative luminance formula by a Node script, not estima
 | Dark | lie-water `#6FAEDB` | card `#213028` | 5.77:1 | 3:1 | Pass | Shot result strip, water (non-text) |
 | Dark | lie-ob `#FF9580` | card `#213028` | 6.50:1 | 3:1 | Pass | Shot result strip, ob (non-text) |
 | Dark | lie-holed `#F2C12E` | card `#213028` | 8.20:1 | 3:1 | Pass | Shot result strip, holed (non-text) |
-| Both | white `#FFFFFF` | overlay over white `#2B3631` | 12.54:1 | 7:1 | Pass | Map tool buttons, mode hint (worst case) |
+| Both | white `#FFFFFF` | overlay over white `#2B3631` | 12.54:1 | 7:1 | Pass | Map tool buttons (worst case) |
 | Both | cream `#F5F3EA` | toast `#13201A` | 15.12:1 | 7:1 | Pass | Toast message |
 | Both | accent `#F2C12E` | toast `#13201A` | 9.96:1 | 7:1 | Pass | Toast action button text |
-| Both | map-label `#FFFFFF` | halo over white `#3E4441` | 9.96:1 | 7:1 | Pass | Map distance labels, spot distances (worst case) |
+| Both | map-label `#FFFFFF` | halo over white `#3E4441` | 9.96:1 | 7:1 | Pass | Map distance labels, target leg distances (worst case) |
 | Both | white `#FFFFFF` | credit plate over sand `#525447` | 7.73:1 | 4.5:1 | Pass | OpenStreetMap credit (worst case) |
 | Both | map-halo `#0E1511` | accent `#F2C12E` | 10.97:1 | 3:1 | Pass | Halo under aim marker and oval stroke (non-text) |
 | Both | map-pin `#B8241A` | green (light map) `#C8E79A` | 4.64:1 | 3:1 | Pass | Pin flag on the green, light map (non-text) |
