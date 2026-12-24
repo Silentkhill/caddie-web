@@ -21,7 +21,8 @@ const server = http.createServer((req, res) => {
 }).listen(PORT);
 
 const seed = { 'cad.course.fx': JSON.stringify(course), 'cad.courseIndex': JSON.stringify([{ id: 'fx', name: course.name, holes: prepared.holes.length, fetchedAt: Date.now() }]) };
-const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']], ['se', devices['iPhone SE']]];
+/* The golfer uses an iPhone 15 Pro size phone. Set SE=1 to add the small iPhone SE as well. */
+const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']]].concat(process.env.SE ? [['se', devices['iPhone SE']]] : []);
 
 (async () => {
   /* WebKit matches Safari on the iPhone. Fall back to Chromium where WebKit is not installed. */

@@ -2,6 +2,8 @@
 
 Personal golf app: iPhone home-screen web app with GPS yardages, a strategy caddie, a quick shot log, stats, practice plans and simulator import. Built for one golfer (8 handicap, goal 5, Ontario, plays outdoors May to October, simulator in winter).
 
+Target phone: iPhone 15 Pro size (393 by 852 points). The iPhone SE is not supported, so do not trade iPhone layout for SE fixes.
+
 ## Files
 - index.html: layout and all CSS
 - app.js: screens, GPS, hole map (drawMap), caddie panel, shot log, My game, practice sessions, sim import UI
@@ -32,7 +34,7 @@ Personal golf app: iPhone home-screen web app with GPS yardages, a strategy cadd
 
 ## Testing
 - Logic tests: `node --test tests/`
-- Screenshots: `node scripts/screenshot.cjs` (writes PNGs to shots/). Needs `npm i -D playwright` and `npx playwright install webkit` once (on Linux add `--with-deps`).
+- Screenshots: `node scripts/screenshot.cjs` (writes PNGs to shots/, iPhone 15 Pro size; add `SE=1` for the iPhone SE too). Needs `npm i -D playwright` and `npx playwright install webkit` once (on Linux add `--with-deps`).
 - Fixture course: `node scripts/fetch-course.cjs <way|relation> <osm id> "<name>"` writes fixtures/course.json.
 
 ## Workflow for visual work
