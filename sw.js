@@ -1,6 +1,6 @@
 /* cAddIe service worker: keeps the app usable on the course without signal.
    Course data lives in localStorage, so only the app shell and fonts are cached here. */
-const V = 'caddie-v13';
+const V = 'caddie-v14';
 const SHELL = ['./', 'index.html', 'app.js', 'engine.js', 'analysis.js', 'drills.js', 'simimport.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
