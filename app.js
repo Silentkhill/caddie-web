@@ -1114,15 +1114,92 @@ function renderHistory() {
   if (!rounds.length) html += '<p class="status">Finished rounds show up here.</p>';
   else html += '<ul class="list">' + rounds.map((r, i) => {
     const rec = store.get('cad.course.' + r.courseId, null), course = rec ? E.prepareCourse(rec) : null, t = roundTotals(r, course);
-    return '<li><button class="item" data-r="' + i + '"><span><b>' + esc(r.courseName) + '</b><small>' + new Date(r.started).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + t.n + ' holes</small></span><span class="go">' + (t.n ? t.strokes : '–') + '</span></button></li>';
-  }).join('') + '</ul><div style="height:16px"></div><button class="btn quiet" id="exp">Export all rounds (JSON)</button>';
+    return '<li><button class="item" data-r="' + i + '"><span><b>' + esc(r.courseName) + '</b><small>' + new Date(r.started).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) + ', ' + plural(t.n, 'hole') + '</small></span><span class="go">' + (t.n ? t.strokes : '–') + '</span></button></li>';
+  }).join('') + '</ul>';
+  html += backupBlock();
   b.innerHTML = html;
   b.querySelectorAll('[data-r]').forEach(x => x.onclick = () => showRoundSummary(rounds[+x.dataset.r]));
-  const ex = b.querySelector('#exp');
-  if (ex) ex.onclick = () => {
-    const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), settings, rounds }, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'caddie-rounds.json'; a.click();
-  };
+  bindBackup(b);
+}
+
+/* ---------- backup and restore ----------
+   One file holds everything the app keeps on the phone: settings and bag, rounds (and one in progress),
+   practice sessions, simulator imports and downloaded courses (old rounds need their course for stats). */
+function backupBlock() {
+  return '<div class="block" style="margin-top:var(--space-7)"><h2>Backup</h2><p class="note">Your rounds live only on this phone. Save a backup to Files or email it to yourself now and then, and after a new phone, restore it here.</p>'
+    + '<button class="btn quiet" id="bkSave">Save a backup</button><div style="height:8px"></div><button class="btn quiet" id="bkLoad">Restore from a backup</button></div>';
+}
+function bindBackup(b) {
+  const sv = b.querySelector('#bkSave'), ld = b.querySelector('#bkLoad');
+  if (sv) sv.onclick = saveBackup;
+  if (ld) ld.onclick = () => backupIn.click();
+}
+async function saveBackup() {
+  const courses = {};
+  courseIndex.forEach(c => { const rec = store.get('cad.course.' + c.id, null); if (rec) courses[c.id] = rec; });
+  const data = { app: 'cAddIe', backup: 1, exported: new Date().toISOString(), settings, rounds, round, practice: practiceLog, sim: simSessions, courseIndex, courses };
+  const name = 'caddie-backup-' + new Date().toLocaleDateString('en-CA') + '.json';
+  const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+  /* on the iPhone the share sheet offers Save to Files and Mail; elsewhere the file downloads */
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'cAddIe backup' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+const backupIn = document.createElement('input');
+backupIn.type = 'file'; backupIn.accept = '.json,application/json';
+backupIn.onchange = async () => {
+  const f = backupIn.files[0]; backupIn.value = '';
+  if (!f) return;
+  let bk;
+  try { bk = JSON.parse(await f.text()); } catch (e) { toast('That file is not a cAddIe backup.'); return; }
+  if (!bk || !Array.isArray(bk.rounds)) { toast('That file is not a cAddIe backup.'); return; }
+  const have = new Set(rounds.map(r => r.id)), newRounds = bk.rounds.filter(r => r && r.id != null && !have.has(r.id));
+  const newCourses = Object.keys(bk.courses || {}).filter(id => !store.get('cad.course.' + id, null));
+  const when = bk.exported ? new Date(bk.exported).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : 'an unknown date';
+  const parts = [];
+  if (newRounds.length) parts.push(plural(newRounds.length, 'round'));
+  if (newCourses.length) parts.push(plural(newCourses.length, 'course'));
+  if (bk.round && !round) parts.push('a round in progress');
+  const adds = parts.length ? 'It has ' + parts.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' that ' + (parts.length === 1 && /^1 /.test(parts[0]) ? 'is' : 'are') + ' not on this phone yet.' : 'Every round and course in it is already on this phone.';
+  openSheet('<h3>Restore this backup?</h3><p>Saved ' + esc(when) + '. ' + esc(adds) + ' Nothing on this phone is deleted.</p>'
+    + (bk.settings ? '<label class="toggle"><span>Use the backup\'s bag and settings<small>Club distances, handicap, goal and practice choices</small></span><input type="checkbox" id="bkSet" checked></label>' : '')
+    + '<div class="sheet-actions"><button class="btn quiet" id="bkNo">Cancel</button><button class="btn primary" id="bkYes">Restore</button></div>', sb => {
+    sb.querySelector('#bkNo').onclick = closeSheet;
+    sb.querySelector('#bkYes').onclick = () => {
+      const useSet = !!(sb.querySelector('#bkSet') && sb.querySelector('#bkSet').checked);
+      restoreBackup(bk, useSet, newRounds, newCourses);
+      closeSheet();
+    };
+  });
+};
+function restoreBackup(bk, useSet, newRounds, newCourses) {
+  rounds = rounds.concat(newRounds).sort((a, b) => (b.started || 0) - (a.started || 0));
+  store.set('cad.rounds', rounds);
+  if (bk.round && !round) { round = bk.round; saveRound(); }
+  if (Array.isArray(bk.practice)) {
+    const seen = new Set(practiceLog.map(p => p.date));
+    practiceLog = practiceLog.concat(bk.practice.filter(p => p && !seen.has(p.date))).sort((a, b) => b.date - a.date);
+    store.set('cad.practice', practiceLog);
+  }
+  if (Array.isArray(bk.sim)) {
+    const seen = new Set(simSessions.map(x => x.imported));
+    simSessions = simSessions.concat(bk.sim.filter(x => x && !seen.has(x.imported))).sort((a, b) => b.imported - a.imported);
+    store.set('cad.sim', simSessions); simCache = null;
+  }
+  let added = 0;
+  newCourses.forEach(id => {
+    if (!store.set('cad.course.' + id, bk.courses[id])) return;
+    const meta = (bk.courseIndex || []).find(c => c.id === id) || { id, name: bk.courses[id].name, holes: 0, fetchedAt: bk.courses[id].fetchedAt };
+    courseIndex.push(meta); added++;
+  });
+  if (added) store.set('cad.courseIndex', courseIndex);
+  if (useSet && bk.settings) { Object.assign(settings, bk.settings); saveSettings(); }
+  planKey = '';
+  const scr = document.querySelector('.screen.on');
+  show(scr ? scr.id : 'home');
+  toast('Backup restored: ' + plural(newRounds.length, 'round') + ' added.');
 }
 function showRoundSummary(r) {
   const rec = store.get('cad.course.' + r.courseId, null), course = rec ? E.prepareCourse(rec) : null, t = roundTotals(r, course);
@@ -1160,7 +1237,8 @@ function renderSettings() {
     + tog('autoShots', 'Save shot spots automatically', 'Saves a spot when you stop for about 20 seconds away from your last one. Needs the app open.')
     + tog('keepAwake', 'Keep screen on during play', 'GPS stops when the screen locks. Uses more battery.')
     + '<div class="block" style="margin-top:var(--space-7)"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:var(--space-2) 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small class="fine">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
-    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p><p class="fine" id="appVer">App version: checking</p>';
+    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p><p class="fine" id="appVer">App version: checking</p>' + backupBlock();
+  bindBackup(b);
   if (window.caches) caches.keys().then(ks => { const v = ks.find(k => /^caddie-v\d+$/.test(k)); const el = $('#appVer'); if (el) el.textContent = v ? 'App version ' + v.slice(8) : 'App version: not saved for offline yet'; }).catch(() => {});
   b.querySelector('#hcp').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { settings.hcp = Math.max(-5, Math.min(40, v)); saveSettings(); planKey = ''; } };
   b.querySelectorAll('[data-b]').forEach(x => x.onchange = () => {

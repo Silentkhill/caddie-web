@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 19 (cache caddie-v19)
+
+- Backup and restore, in Past rounds and in Settings. Save a backup sends one file with everything (rounds, a round in progress, practice, simulator imports, bag and settings, downloaded courses) to the share sheet, so you can save it to Files or email it. Restore from a backup adds what is missing and never deletes anything; you choose whether to take the backup's bag and settings. Old "Export all rounds" files restore too.
+- The caddie and your stats now use Mark Broadie's published tour numbers (Every Shot Counts) for how many strokes it takes to hole out from each distance and lie, adjusted to your handicap: scratch about 2.5 strokes a round behind tour, plus about one stroke per handicap point. The old numbers were placeholders.
+
 ## Version 18 (cache caddie-v18)
 
 - Menu button at the top left of the hole map goes straight back to the main menu. The round stays in progress: tap Continue round to pick it up where you left off.
