@@ -51,6 +51,15 @@ const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']], ['
       { const [tl, tn] = holeAt(1, 0.02); await ctx.setGeolocation({ latitude: tl, longitude: tn, accuracy: 4 }); }
       await page.evaluate(() => { closeSheet(); goHole(1); });
       await shot('06-play-tee');
+      /* walk onto the next tee while hole 2 is unscored: the app offers to score the hole */
+      { const [tl, tn] = holeAt(2, 0.01); await ctx.setGeolocation({ latitude: tl, longitude: tn, accuracy: 4 }); }
+      await shot('06a-toast');
+      await page.evaluate(() => { document.getElementById('meBtn').click(); });
+      await shot('06b-plan-hint');
+      { const box = await page.locator('#map').boundingBox(); await page.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.45); }
+      await shot('06c-plan-spot');
+      await page.evaluate(() => { document.getElementById('meBtn').click(); goHole(2); });
+      await shot('06d-par3-tee');
       await page.evaluate(() => { openCard(); });
       await shot('07-scorecard');
       await page.evaluate(() => { closeSheet(); show('game'); });
