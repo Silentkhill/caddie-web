@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 18 (cache caddie-v18)
+
+- Menu button at the top left of the hole map goes straight back to the main menu. The round stays in progress: tap Continue round to pick it up where you left off.
+
 ## Version 17 (cache caddie-v17)
 
 - Club by club table: a club that costs three quarters of a shot or more now shows "+1 shot" or "+1.5 shots". Before, anything that bad showed "+1 in 2", which hid how much worse it was.

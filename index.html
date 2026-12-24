@@ -128,7 +128,8 @@ svg.i { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-widt
 .cad-main[hidden] { display: none; }
 .cad-hint span { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 600; color: var(--ink); }
 .cad-hint .btn { min-width: var(--tap-min); }
-.mapwrap-sheet .mapbtns { visibility: hidden; }
+.mapwrap-sheet .mapbtns, .mapwrap-sheet .maphome { visibility: hidden; }
+.maphome { position: absolute; left: var(--space-3); top: var(--space-3); z-index: 4; height: 48px; padding: 0 var(--space-4) 0 var(--space-3); display: flex; align-items: center; gap: var(--space-2); background: var(--overlay); color: var(--on-overlay); border-radius: var(--radius-m); font-size: var(--fs-small); font-weight: 700; }
 .cad-club { font-family: var(--font-num); font-weight: 800; font-size: var(--fs-club); line-height: .95; min-width: 0; flex: none; max-width: 42%; }
 .cad-club small { display: block; font-family: var(--font-ui); font-weight: 400; font-size: var(--fs-small); color: var(--muted); margin-top: var(--space-1); }
 .cad-text { flex: 1; min-width: 0; font-size: var(--fs-body); line-height: 24px; height: 48px; overflow: hidden; }
@@ -293,6 +294,7 @@ td:first-child, th:first-child { text-align: left; }
     </header>
     <div id="mapwrap">
       <svg id="map" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Hole map"></svg>
+      <button class="maphome" id="homeBtn" aria-label="Main menu"></button>
       <div class="mapbtns">
         <button id="zoomBtn" aria-pressed="false" aria-label="Green view"></button>
         <button id="pinBtn" aria-pressed="false" aria-label="Move pin"></button>

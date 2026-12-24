@@ -12,7 +12,8 @@ const ICON = {
   hole: '<circle cx="6.5" cy="18.5" r="1.5"/><circle cx="17" cy="5.5" r="2.5"/><path d="M7.7 17.2C13 14 8.5 9.5 15.2 7.2"/>',
   pin: '<path d="M7 21V4l8 3.5L7 11"/><path d="M17 14v7M13.5 17.5h7"/>',
   spot: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
-  gps: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>'
+  gps: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+  home: '<path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v10h11V10"/><path d="M10 20v-5h4v5"/>'
 };
 const ic = (n, sz) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"' + (sz ? ' style="width:' + sz + 'px;height:' + sz + 'px"' : '') + '>' + ICON[n] + '</svg>';
 const CHEV = '<span class="chev">' + ic('right', 20) + '</span>';
@@ -422,6 +423,9 @@ function setModeButtons() {
   $('#hintText').textContent = mode === 'pin' ? 'Tap the green to move the pin' : mode === 'me' ? 'Tap where you will hit from' : '';
   if (mode) toastOff();
 }
+/* back to the main menu; the round stays in progress for Continue round */
+$('#homeBtn').innerHTML = ic('home', 22) + 'Menu';
+$('#homeBtn').onclick = () => { target = null; mode = null; show('home'); };
 $('#zoomBtn').onclick = () => { zoom = zoom === 'green' ? 'auto' : 'green'; setModeButtons(); renderPlay(); };
 $('#hintCancel').onclick = () => { mode = null; setModeButtons(); };
 $('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); };
@@ -446,7 +450,7 @@ const MAP_SAFE = { t: 16, r: 16, b: 24, l: 72 };
 /* The frame fits mark centres, so add room for the marks themselves: the pin flag stands 25 px above the cup, the golfer is 10 px across its ring. */
 const MAP_MARK = { t: 26, r: 10, b: 10, l: 10 };
 /* Zones that labels keep out of: the tool column (bottom left) and the OpenStreetMap credit (bottom right). */
-const MAP_TOOLS = { w: 72, h: 184 }, MAP_CREDIT = { w: 184, h: 24 };
+const MAP_TOOLS = { w: 72, h: 184 }, MAP_CREDIT = { w: 184, h: 24 }, MAP_HOME = { w: 116, h: 64 };
 /* The smallest strip above an open sheet worth refitting the hole into. */
 const MAP_MIN_STRIP = 152;
 const GREEN_GUESS_R = 14; /* metres: a typical green, drawn when none is mapped */
@@ -700,6 +704,7 @@ function drawMap(h, O, oMode) {
   const visBottom = vb.y + vb.fitH * u;
   const inView = b => b.x0 > vb.x + 4 * u && b.x1 < vb.x + vb.w - 4 * u && b.y0 > vb.y + 4 * u && b.y1 < visBottom - 4 * u
     && !(b.x0 < vb.x + MAP_TOOLS.w * u && b.y1 > vb.y + vb.h - MAP_TOOLS.h * u)
+    && !(b.x0 < vb.x + MAP_HOME.w * u && b.y0 < vb.y + MAP_HOME.h * u)
     && !(b.x1 > vb.x + vb.w - MAP_CREDIT.w * u && b.y1 > vb.y + vb.h - MAP_CREDIT.h * u);
   const fs = 15 * u;
   marks.forEach(k => {
