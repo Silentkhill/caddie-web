@@ -436,8 +436,6 @@
     const pin = ctx.pin, d = unit(sub(pin, O)), r = right(d);
     const maxCarry = Math.max(...bag.map(c => c.carry));
     const shortest = Math.min(...bag.map(c => c.carry));
-    const cands = [];
-    for (let al = -18; al <= 18; al += 3) for (let la = -24; la <= 24; la += 3) cands.push([al, la]);
     let best = null, flag = null;
     const run = (al, la) => {
       const A = add(pin, add(mul(d, al * M), mul(r, la * M)));
@@ -453,12 +451,17 @@
       const res = evalShot(O, A, ctx, { sdLat: sd.lat, sdDist: sd.dist, drift: pl.drift * M + ps.bias, carryFrac: 1, eOrigin });
       return Object.assign(res, { A, al, la, pl, sd, personal: ps.used, biasYd: ps.bias * YD });
     };
+    /* search around the aim that cancels wind drift and the golfer's lean, so a strong crosswind
+       does not push the best aim past the edge of the grid */
+    flag = run(0, 0);
+    const off = flag ? -3 * Math.round((flag.pl.drift + flag.biasYd) / 3) : 0;
+    const cands = [];
+    for (let al = -18; al <= 18; al += 3) for (let la = off - 24; la <= off + 24; la += 3) cands.push([al, la]);
     const all = cands.map(([al, la]) => run(al, la)).filter(Boolean);
     if (all.length) {
       const min = Math.min(...all.map(x => x.e));
-      best = all.filter(x => x.e <= min + 0.006).sort((p, q) => Math.hypot(p.al, p.la) - Math.hypot(q.al, q.la))[0];
+      best = all.filter(x => x.e <= min + 0.006).sort((p, q) => Math.hypot(p.al, p.la - off) - Math.hypot(q.al, q.la - off))[0];
     }
-    flag = run(0, 0);
     if (!best) best = flag;
     if (!best) return { kind: 'none' };
     const pick = clubFor(best.pl.plays, bag, false, onTee);

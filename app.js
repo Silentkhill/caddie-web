@@ -463,8 +463,10 @@ function aimMarks(O, n) {
   const r = planRes;
   if (!r || !r.best || !r.best.A || r.kind === 'putt' || r.kind === 'error') return null;
   const B = r.best, A = B.A, dir = E.unit(E.sub(A, O)), perp = E.right(dir), rx = 2 * B.sd.lat, ry = 2 * B.sd.dist, edge = [];
-  for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; edge.push(E.add(A, E.add(E.mul(perp, rx * Math.cos(a)), E.mul(dir, ry * Math.sin(a))))); }
-  return { A, rx, ry, edge };
+  /* the oval sits where the shots land: the aim point moved by wind drift and the golfer's lean */
+  const shiftYd = ((B.pl && B.pl.drift) || 0) + (B.biasYd || 0), L = E.add(A, E.mul(perp, shiftYd * M));
+  for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; edge.push(E.add(L, E.add(E.mul(perp, rx * Math.cos(a)), E.mul(dir, ry * Math.sin(a))))); }
+  return { A, L, rx, ry, edge, shiftYd };
 }
 function computeViewBox(h, O, oMode) {
   const v = mapView(), W = v.W, H = v.H;
@@ -719,10 +721,18 @@ function drawMap(h, O, oMode) {
       const end = [A[0] - dx / dl * ringR * u, A[1] - dy / dl * ringR * u];
       out += seg(g, end, 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(g, end, 'stroke="' + ACC + '" stroke-width="' + px(2) + '"');
     }
-    const ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
-    const ell = '<ellipse cx="' + n1(A[0]) + '" cy="' + n1(A[1]) + '" rx="' + n1(aim.rx) + '" ry="' + n1(aim.ry) + '" transform="rotate(' + n1(ang) + ' ' + n1(A[0]) + ' ' + n1(A[1]) + ')" ';
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI + 90, Lp = frame.to(aim.L);
+    const ell = '<ellipse cx="' + n1(Lp[0]) + '" cy="' + n1(Lp[1]) + '" rx="' + n1(aim.rx) + '" ry="' + n1(aim.ry) + '" transform="rotate(' + n1(ang) + ' ' + n1(Lp[0]) + ' ' + n1(Lp[1]) + ')" ';
     out += ell + 'fill="var(--map-oval-fill)" stroke="' + HALO + '" stroke-width="' + px(4) + '"/>';
     out += ell + 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>';
+    const sl = Math.hypot(Lp[0] - A[0], Lp[1] - A[1]);
+    if (Math.abs(aim.shiftYd) >= 3 && sl > 14 * u) {
+      const ux = (Lp[0] - A[0]) / sl, uy = (Lp[1] - A[1]) / sl, a0 = [A[0] + ux * 9 * u, A[1] + uy * 9 * u], tip = [Lp[0] - ux * 3 * u, Lp[1] - uy * 3 * u];
+      const w1 = [tip[0] - ux * 6 * u - uy * 4 * u, tip[1] - uy * 6 * u + ux * 4 * u], w2 = [tip[0] - ux * 6 * u + uy * 4 * u, tip[1] - uy * 6 * u - ux * 4 * u];
+      const head = '<path d="M' + n1(w1[0]) + ' ' + n1(w1[1]) + 'L' + n1(tip[0]) + ' ' + n1(tip[1]) + 'L' + n1(w2[0]) + ' ' + n1(w2[1]) + '" fill="none" stroke-linecap="round" stroke-linejoin="round" ';
+      out += seg(a0, tip, 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + head + 'stroke="' + HALO + '" stroke-width="' + px(4) + '"/>';
+      out += seg(a0, tip, 'stroke="' + ACC + '" stroke-width="' + px(2) + '" stroke-dasharray="' + px(3) + ' ' + px(3) + '"') + head + 'stroke="' + ACC + '" stroke-width="' + px(2) + '"/>';
+    }
   }
   /* distance discs and the 250 tick: over the oval, under the aim marker (V2-2) */
   drawMarks();
@@ -820,6 +830,12 @@ function schedulePlan(h, O, oMode) {
     renderCaddie(O);
   }, 60);
 }
+/* why the aim point is off the flag: wind drift or the golfer's lean, 5 yd or more */
+function shiftNote(B) {
+  const w = (B.pl && B.pl.drift) || 0, b = B.biasYd || 0, t = Math.round(w + b);
+  if (Math.abs(t) < 5) return '';
+  return (Math.abs(w) >= Math.abs(b) ? 'Wind: ' : 'Your lean: ') + Math.abs(t) + ' yd ' + (t > 0 ? 'right' : 'left');
+}
 function sideWords(la, al) {
   const parts = [];
   if (Math.abs(la) >= 3) parts.push(Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right'));
@@ -855,7 +871,7 @@ function tens(p) { return Math.round(p * 10); }
 /* a difference in average strokes as "1 shot in N": 0.05 is 1 in 20 */
 const oneIn = diff => { const nn = 1 / diff; return nn >= 10 ? Math.round(nn / 5) * 5 : Math.max(2, Math.round(nn)); };
 function whyText(B, flag) {
-  let t = 'The yellow oval holds about 9 of your 10 shots from here.';
+  let t = 'The yellow oval holds about 9 of your 10 shots from here' + (B.pl && Math.abs((B.pl.drift || 0) + (B.biasYd || 0)) >= 3 ? ', after the wind or your usual lean moves them from the aim point.' : '.');
   if (flag) {
     const diff = flag.e - B.e;
     if (diff >= 0.02) t += ' Aiming here saves about 1 shot in ' + oneIn(diff) + ' over aiming at the flag.';
@@ -892,7 +908,7 @@ function renderCaddie(O) {
     $('#wx').hidden = !(settings.playsLike && !dat.any);
     const sw = sideWords(B.la, B.al);
     const line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? sw[0] + ' of the flag.' : sw.join(', ') + '.';
-    two(line, noteLine(r.notes));
+    two(line, noteLine(r.notes) || shiftNote(B));
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const la = B.la;
