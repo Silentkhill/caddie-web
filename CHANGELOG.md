@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 11 (cache caddie-v11)
+
+- Course downloads no longer stop at "Map server returned 504". The app now tries four map servers, waits 10 seconds and tries them all again, then says plainly that the servers are busy.
+
 ## Version 10 (cache caddie-v10)
 
 ### New look

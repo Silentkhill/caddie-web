@@ -96,17 +96,29 @@ function show(id) {
 document.addEventListener('click', e => { const g = e.target.closest('[data-go]'); if (g) show(g.dataset.go); });
 
 /* ---------- network ---------- */
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-async function overpass(q) {
-  let err = null;
-  for (const u of OVERPASS) {
-    try {
-      const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (r.ok) return await r.json();
-      err = new Error('Map server returned ' + r.status);
-    } catch (e) { err = e; }
+/* public OpenStreetMap servers, tried in turn. A busy one answers 429 or 5xx,
+   or 200 with a "timed out" remark, so a busy answer moves on to the next server. */
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function overpass(q, note) {
+  let busy = false, err = null;
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass) { if (note) note('Map servers are busy. Trying again in 10 seconds'); await wait(10000); }
+    for (const u of OVERPASS) {
+      try {
+        const r = await fetch(u, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(120000) : undefined });
+        if (r.status === 429 || r.status >= 500) { busy = true; continue; }
+        if (!r.ok) { err = new Error('Map server returned ' + r.status); continue; }
+        const j = await r.json();
+        if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) { busy = true; continue; }
+        return j;
+      } catch (e) { if (e.name === 'TimeoutError') busy = true; else err = err || e; }
+    }
   }
-  throw err || new Error('Map server unreachable');
+  if (busy) throw new Error('The map servers are busy right now. Try again in a few minutes. Early morning or late evening is usually quicker.');
+  throw err && err.message.startsWith('Map server') ? err : new Error('Could not reach the map servers. Check your connection.');
 }
 function getOnce() {
   return new Promise((res, rej) => {
@@ -146,7 +158,7 @@ $('#nearBtn').onclick = async () => {
     status('Finding your location');
     const p = await getOnce();
     status('Looking for courses within 25 km');
-    const j = await overpass(`[out:json][timeout:25];(way["leisure"="golf_course"](around:25000,${p.lat},${p.lon});relation["leisure"="golf_course"](around:25000,${p.lat},${p.lon}););out center;`);
+    const j = await overpass(`[out:json][timeout:25];(way["leisure"="golf_course"](around:25000,${p.lat},${p.lon});relation["leisure"="golf_course"](around:25000,${p.lat},${p.lon}););out center;`, status);
     const list = j.elements.filter(e => e.tags && e.tags.name && e.center).map(e => {
       const d = km(p.lat, p.lon, e.center.lat, e.center.lon);
       return { type: e.type, id: e.id, name: e.tags.name, sub: d.toFixed(1) + ' km away', d };
@@ -175,7 +187,7 @@ $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
 async function download(item) {
   try {
     status('Downloading ' + item.name);
-    const j1 = await overpass(`[out:json][timeout:30];${item.type}(${item.id});out geom;`);
+    const j1 = await overpass(`[out:json][timeout:30];${item.type}(${item.id});out geom;`, status);
     const bf = E.parseOverpass(j1).find(f => f.t === 'course');
     let s = 90, w = 180, n = -90, e = -180;
     if (bf) bf.outer.forEach(r => r.forEach(([la, lo]) => { s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }));
@@ -187,7 +199,7 @@ async function download(item) {
     }
     const pad = 0.002, bb = [s - pad, w - pad, n + pad, e + pad].map(v => v.toFixed(6)).join(',');
     status('Downloading holes, greens and hazards');
-    const j2 = await overpass(`[out:json][timeout:90];(way["golf"](${bb});relation["golf"](${bb});node["golf"="pin"](${bb});way["natural"~"^(water|wood|scrub|sand|wetland)$"](${bb});relation["natural"~"^(water|wood|scrub|wetland)$"](${bb});way["landuse"~"^(forest|reservoir|basin)$"](${bb});relation["landuse"="forest"](${bb});way["waterway"~"^(stream|river|ditch|drain|canal)$"](${bb});way["water"](${bb}););out geom;`);
+    const j2 = await overpass(`[out:json][timeout:90];(way["golf"](${bb});relation["golf"](${bb});node["golf"="pin"](${bb});way["natural"~"^(water|wood|scrub|sand|wetland)$"](${bb});relation["natural"~"^(water|wood|scrub|wetland)$"](${bb});way["landuse"~"^(forest|reservoir|basin)$"](${bb});relation["landuse"="forest"](${bb});way["waterway"~"^(stream|river|ditch|drain|canal)$"](${bb});way["water"](${bb}););out geom;`, status);
     const feats = E.parseOverpass(j2).filter(f => f.t !== 'course');
     if (bf) feats.push(bf);
     const rec = { id: item.type[0] + item.id, name: item.name, center: [(s + n) / 2, (w + e) / 2], features: feats, fetchedAt: Date.now() };
