@@ -1,0 +1,16 @@
+{
+  "name": "cAddIe",
+  "short_name": "cAddIe",
+  "description": "Personal golf caddie: GPS yardages, shot tracking and course strategy.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#13211A",
+  "theme_color": "#13211A",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
