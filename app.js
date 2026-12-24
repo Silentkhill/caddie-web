@@ -5,6 +5,18 @@ const YD = E.YD, M = E.M;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yd = m => Math.round(m * YD);
+/* icons: 24 px view box, 2.25 px stroke, drawn in CSS (svg.i) */
+const ICON = {
+  left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  green: '<circle cx="12" cy="12" r="9"/><path d="M10.5 17V7.5l5 2.25-5 2.25"/>',
+  hole: '<circle cx="6.5" cy="18.5" r="1.5"/><circle cx="17" cy="5.5" r="2.5"/><path d="M7.7 17.2C13 14 8.5 9.5 15.2 7.2"/>',
+  pin: '<path d="M7 21V4l8 3.5L7 11"/><path d="M17 14v7M13.5 17.5h7"/>',
+  spot: '<circle cx="12" cy="12" r="6"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  gps: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>'
+};
+const ic = (n, sz) => '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"' + (sz ? ' style="width:' + sz + 'px;height:' + sz + 'px"' : '') + '>' + ICON[n] + '</svg>';
+const CHEV = '<span class="chev">' + ic('right', 20) + '</span>';
+const BACK = ic('left', 20);
 
 /* ---------- storage ---------- */
 const store = {
@@ -33,24 +45,47 @@ let planRes = null, planKey = '', planTimer = null, frame = null, vb = null;
 const env = { wind: null, tempC: null, elev: {}, weatherAt: 0 };
 
 /* ---------- UI helpers ---------- */
-let toastTimer = null;
+let toastTimer = null, toastPending = null;
+const sheetOpen = () => $('#sheet').classList.contains('on');
+function toastOff() { clearTimeout(toastTimer); toastPending = null; $('#toast').classList.remove('on'); }
+/* the toast covers the club and advice row exactly: same top edge, same bottom edge */
+function dockToast() {
+  const t = $('#toast');
+  if ($('#play').classList.contains('on')) {
+    const r = ($('#cadMain').hidden ? $('#cadHint') : $('#cadMain')).getBoundingClientRect();
+    t.style.bottom = Math.max(0, innerHeight - r.bottom) + 'px'; t.style.minHeight = Math.round(r.height) + 'px'; t.style.maxHeight = Math.round(r.height) + 'px'; t.style.paddingTop = t.style.paddingBottom = '0';
+  } else { t.style.bottom = ''; t.style.minHeight = ''; t.style.maxHeight = ''; t.style.paddingTop = t.style.paddingBottom = ''; }
+}
 function toast(msg, action) {
+  if (sheetOpen()) { toastPending = [msg, action]; return; } /* never above a sheet: shown when it closes */
   const t = $('#toast');
   t.innerHTML = '<span>' + esc(msg) + '</span>' + (action ? '<button>' + esc(action.label) + '</button>' : '');
   if (action) t.querySelector('button').onclick = () => { action.fn(); t.classList.remove('on'); };
+  /* on the play screen the toast docks over the club and advice row, elsewhere it sits at the bottom */
+  dockToast();
   t.classList.add('on');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.classList.remove('on'), action ? 6000 : 3000);
 }
 function status(msg, err) { const s = $('#status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); }
-function openSheet(html, bind) {
+/* kind: 'half' for the caddie detail, 'course' for other play sheets, none for off-course sheets */
+function openSheet(html, bind, kind) {
+  const sh = $('#sheet');
+  sh.className = 'sheet' + (kind ? ' ' + kind : '');
+  $('#scrim').className = 'scrim' + (kind ? ' course' : '');
   $('#sheetBody').innerHTML = html;
-  $('#scrim').classList.add('on'); $('#sheet').classList.add('on');
+  toastOff();
+  $('#mapwrap').classList.toggle('mapwrap-sheet', !!kind);
+  $('#scrim').classList.add('on'); sh.classList.add('on');
   if (bind) bind($('#sheetBody'));
 }
-function closeSheet() { $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); }
+function closeSheet() {
+  $('#scrim').classList.remove('on'); $('#sheet').classList.remove('on'); $('#mapwrap').classList.remove('mapwrap-sheet');
+  if (toastPending) { const p = toastPending; toastPending = null; toast(p[0], p[1]); }
+}
 $('#scrim').onclick = closeSheet;
 function show(id) {
+  toastOff();
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id));
   if (id === 'home') renderHome();
   if (id === 'settings') renderSettings();
@@ -97,13 +132,13 @@ function renderHome() {
   } else r.innerHTML = '';
   const s = $('#saved');
   if (!courseIndex.length) { s.innerHTML = '<li><p class="status">Courses you download stay on your phone for rounds without signal.</p></li>'; return; }
-  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + c.holes + ' holes mapped</small></span><span class="go">›</span></button></li>').join('');
+  s.innerHTML = courseIndex.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + c.holes + ' holes mapped</small></span>' + CHEV + '</button></li>').join('');
   s.querySelectorAll('button').forEach(b => b.onclick = () => startRound(courseIndex[+b.dataset.i].id));
 }
 function renderResults(list) {
   const ul = $('#results');
   if (!list.length) { ul.innerHTML = ''; return; }
-  ul.innerHTML = list.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + esc(c.sub || '') + '</small></span><span class="go">›</span></button></li>').join('');
+  ul.innerHTML = list.map((c, i) => '<li><button class="item" data-i="' + i + '"><span><b>' + esc(c.name) + '</b><small>' + esc(c.sub || '') + '</small></span>' + CHEV + '</button></li>').join('');
   ul.querySelectorAll('button').forEach(b => b.onclick = () => download(list[+b.dataset.i]));
 }
 $('#nearBtn').onclick = async () => {
@@ -214,21 +249,26 @@ function holeState(i) {
 
 /* ---------- GPS ---------- */
 let watchId = null;
+let gpsErr = null;
 function startGPS() {
-  if (!navigator.geolocation) { badge('This browser has no GPS access', true); return; }
+  if (!navigator.geolocation) { gpsErr = 'No GPS'; renderPlay(); return; }
   if (watchId != null) return;
-  watchId = navigator.geolocation.watchPosition(onPos, e => badge(e.code === 1 ? 'Location blocked. Showing tee view.' : 'Waiting for GPS', true),
+  watchId = navigator.geolocation.watchPosition(onPos, e => { gpsErr = e.code === 1 ? 'Location blocked' : pos ? 'No GPS' : 'Waiting for GPS'; renderPlay(); },
     { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
 }
 function stopGPS() { if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } }
-function badge(text, warn) { const b = $('#badge'); b.textContent = text; b.classList.toggle('warn', !!warn); }
+function setGps(text, chip) { const g = $('#gps'); g.textContent = text; g.classList.toggle('chip', !!chip); }
 function onPos(g) {
   pos = { lat: g.coords.latitude, lon: g.coords.longitude, acc: g.coords.accuracy, t: Date.now() };
+  gpsErr = null;
   if (!C) return;
   autoShot();
   autoHole();
   renderPlay();
 }
+const gpsStale = () => !!pos && Date.now() - pos.t > 30000;
+let lastStale = false;
+setInterval(() => { const st = gpsStale(); if (st !== lastStale) { lastStale = st; renderPlay(); } }, 5000);
 function originInfo() {
   const h = hole();
   if (simPos) return { p: simPos, mode: 'sim' };
@@ -245,6 +285,7 @@ function pickHoleByPosition() {
   if (best >= 0) holeIdx = best;
 }
 let autoHolePrompted = -1;
+function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
 function autoHole() {
   if (!round || simPos) return;
   const next = C.holes[holeIdx + 1];
@@ -254,7 +295,8 @@ function autoHole() {
   if (round.holes[holeIdx] && round.holes[holeIdx].score) { goHole(holeIdx + 1); toast('On to hole ' + (next.n || holeIdx + 2)); }
   else if (autoHolePrompted !== holeIdx) {
     autoHolePrompted = holeIdx;
-    toast('At the ' + (next.n || holeIdx + 2) + ' tee?', { label: 'Score this hole', fn: () => openLog(false) });
+    const here = holeIdx;
+    toast('On the ' + ordinal(next.n || holeIdx + 2) + ' tee?', { label: 'Score hole ' + (hole().n || holeIdx + 1), fn: () => { if (holeIdx === here) openLog(false); } });
   }
 }
 
@@ -329,6 +371,7 @@ async function needElev(points) {
 /* ---------- hole navigation ---------- */
 function goHole(i) {
   if (i < 0 || i >= C.holes.length) return;
+  toastOff();
   holeIdx = i; target = null; simPos = null; mode = null; zoom = 'auto'; planRes = null; planKey = '';
   if (round) { round.holeIdx = i; saveRound(); }
   setModeButtons();
@@ -337,20 +380,28 @@ function goHole(i) {
 }
 $('#prevBtn').onclick = () => goHole(holeIdx - 1);
 $('#nextBtn').onclick = () => goHole(holeIdx + 1);
-$('#exitBtn').onclick = () => show('home');
 function setModeButtons() {
+  const sim = !!simPos;
   $('#pinBtn').setAttribute('aria-pressed', mode === 'pin');
-  $('#meBtn').setAttribute('aria-pressed', mode === 'me' || !!simPos);
-  $('#meBtn').textContent = simPos ? 'Use GPS' : 'Plan from a spot';
-  $('#zoomBtn').textContent = zoom === 'green' ? 'Whole hole' : 'Green view';
+  $('#meBtn').setAttribute('aria-pressed', mode === 'me' || sim);
+  $('#zoomBtn').setAttribute('aria-pressed', zoom === 'green');
+  const set = (id, label, icon) => { const b = $(id); b.setAttribute('aria-label', label); b.innerHTML = ic(icon); };
+  set('#zoomBtn', zoom === 'green' ? 'Whole hole' : 'Green view', zoom === 'green' ? 'hole' : 'green');
+  set('#pinBtn', 'Move pin', 'pin');
+  set('#meBtn', sim ? 'Use GPS' : 'Plan from a spot', sim ? 'gps' : 'spot');
+  $('#cadMain').hidden = !!mode;
+  $('#cadHint').hidden = !mode;
+  $('#hintText').textContent = mode === 'pin' ? 'Tap the green to move the pin' : mode === 'me' ? 'Tap where you will hit from' : '';
+  if (mode) toastOff();
 }
 $('#zoomBtn').onclick = () => { zoom = zoom === 'green' ? 'auto' : 'green'; setModeButtons(); renderPlay(); };
-$('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); if (mode) toast('Tap the green where the flag is'); };
+$('#hintCancel').onclick = () => { mode = null; setModeButtons(); };
+$('#pinBtn').onclick = () => { mode = mode === 'pin' ? null : 'pin'; setModeButtons(); };
 $('#meBtn').onclick = () => {
   if (simPos) { simPos = null; mode = null; planKey = ''; setModeButtons(); renderPlay(); return; }
   mode = mode === 'me' ? null : 'me'; setModeButtons();
-  if (mode) toast('Tap the map to plan from that spot');
 };
+setModeButtons();
 
 /* ---------- map ---------- */
 function makeFrame(h) {
@@ -361,109 +412,356 @@ function makeFrame(h) {
   };
 }
 const pinOf = () => { const hs = round && round.holes[holeIdx]; return hs && hs.pin ? C.proj.xy(hs.pin[0], hs.pin[1]) : hole().pin; };
+/* Screen px kept clear round the map (DESIGN.md "Map", safe frame): 12 px inset, 48 px tool column and 12 px gap on the left.
+   The bottom is 24, not 16, so a mark never lands under the 21 px OpenStreetMap credit. */
+const MAP_SAFE = { t: 16, r: 16, b: 24, l: 72 };
+/* The frame fits mark centres, so add room for the marks themselves: the pin flag stands 25 px above the cup, the golfer is 10 px across its ring. */
+const MAP_MARK = { t: 26, r: 10, b: 10, l: 10 };
+/* Zones that labels keep out of: the tool column (bottom left) and the OpenStreetMap credit (bottom right). */
+const MAP_TOOLS = { w: 72, h: 184 }, MAP_CREDIT = { w: 184, h: 24 };
+/* The smallest strip above an open sheet worth refitting the hole into. */
+const MAP_MIN_STRIP = 152;
+const GREEN_GUESS_R = 14; /* metres: a typical green, drawn when none is mapped */
+/* The map's real size, and how much of it shows above an open sheet (fixes R13). */
+function mapView() {
+  const svg = $('#map'), r = svg.getBoundingClientRect();
+  const W = r.width || svg.clientWidth || 360, H = r.height || svg.clientHeight || 600;
+  let visH = H;
+  const sh = $('#sheet');
+  if (sh && sh.classList.contains('on') && r.height) {
+    const sr = sh.getBoundingClientRect();
+    /* Take off the slide in transform, so the map refits once for where the sheet comes to rest. */
+    let ty = 0;
+    const tf = getComputedStyle(sh).transform;
+    if (tf && tf !== 'none' && window.DOMMatrixReadOnly) ty = new DOMMatrixReadOnly(tf).m42;
+    const top = sr.top - ty - r.top;
+    if (top < H) visH = Math.max(0, top);
+  }
+  return { W, H, visH };
+}
+/* Outline of this hole's green, or a typical green round the hole end when OpenStreetMap has none. */
+function greenRing(h) {
+  if (h.green) return h.green.outer[0];
+  const c = h.greenCentre, ring = [];
+  for (let i = 0; i < 12; i++) { const a = i / 12 * 2 * Math.PI; ring.push([c[0] + GREEN_GUESS_R * Math.cos(a), c[1] + GREEN_GUESS_R * Math.sin(a)]); }
+  return ring;
+}
+/* The caddie's aim point and the edge of its shot pattern oval, in world metres. */
+function aimMarks(O, n) {
+  const r = planRes;
+  if (!r || !r.best || !r.best.A || r.kind === 'putt' || r.kind === 'error') return null;
+  const B = r.best, A = B.A, dir = E.unit(E.sub(A, O)), perp = E.right(dir), rx = 2 * B.sd.lat, ry = 2 * B.sd.dist, edge = [];
+  for (let i = 0; i < n; i++) { const a = i / n * 2 * Math.PI; edge.push(E.add(A, E.add(E.mul(perp, rx * Math.cos(a)), E.mul(dir, ry * Math.sin(a))))); }
+  return { A, rx, ry, edge };
+}
 function computeViewBox(h, O, oMode) {
-  const svg = $('#map'), W = svg.clientWidth || 360, H = svg.clientHeight || 600;
-  let pts;
-  if (zoom === 'green' && h.green) pts = h.green.outer[0].concat([pinOf()]);
-  else if (oMode !== 'tee' && E.dist(O, h.greenCentre) * YD < 240) pts = [O].concat(h.green ? h.green.outer[0] : [h.greenCentre]);
-  else pts = h.line.concat(h.green ? h.green.outer[0] : []);
+  const v = mapView(), W = v.W, H = v.H;
+  /* Fit above the sheet when one covers the map and leaves a useful strip; otherwise use the whole map. */
+  const fitH = v.visH < H && v.visH >= MAP_MIN_STRIP ? v.visH : H;
+  const green = greenRing(h), pin = pinOf(), aim = aimMarks(O, 16);
+  let pts, minSpan;
+  if (zoom === 'green') {
+    pts = green.concat([pin]);
+    if (aim && E.dist(aim.A, h.greenCentre) < 60) pts = pts.concat(aim.edge, [aim.A]);
+    minSpan = 50;
+  } else {
+    const near = oMode !== 'tee' && E.dist(O, h.greenCentre) * YD < 240;
+    pts = near ? [O] : h.line.concat([O]);
+    pts = pts.concat(green, [pin]);
+    if (aim) pts = pts.concat(aim.edge, [aim.A]);
+    minSpan = near ? 80 : 120;
+  }
   const sp = pts.map(frame.to);
-  let x0 = Math.min(...sp.map(p => p[0])), x1 = Math.max(...sp.map(p => p[0]));
-  let y0 = Math.min(...sp.map(p => p[1])), y1 = Math.max(...sp.map(p => p[1]));
-  const padTop = 0.16, padBot = 0.06;
-  const minW = zoom === 'green' ? 60 : 120;
-  let w = Math.max(x1 - x0 + 40, minW), hgt = (y1 - y0) / (1 - padTop - padBot) + 20;
-  if (w / hgt > W / H) hgt = w * H / W; else w = hgt * W / H;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - hgt * (padTop - padBot) / 2;
-  return { x: cx - w / 2, y: cy - hgt / 2, w, h: hgt, pxm: W / w };
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of sp) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+  const L = MAP_SAFE.l + MAP_MARK.l, T = MAP_SAFE.t + MAP_MARK.t;
+  const sw = Math.max(40, W - L - MAP_SAFE.r - MAP_MARK.r), sh = Math.max(40, fitH - T - MAP_SAFE.b - MAP_MARK.b);
+  let pxm = Math.min(sw / Math.max(x1 - x0, 1), sh / Math.max(y1 - y0, 1));
+  pxm = Math.min(pxm, Math.min(sw, sh) / minSpan);
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const x = cx - (L + sw / 2) / pxm, y = cy - (T + sh / 2) / pxm;
+  /* The view box keeps the SVG's own aspect, so screen px map to metres the same way on both axes. */
+  return { x, y, w: W / pxm, h: H / pxm, pxm, W, H, fitH };
 }
 function ringPath(r) { return 'M' + r.map(p => { const s = frame.to(p); return s[0].toFixed(1) + ' ' + s[1].toFixed(1); }).join('L') + 'Z'; }
 function featPath(f) { return f.outer.concat(f.inner).map(ringPath).join(''); }
 function linePath(l) { return 'M' + l.map(p => { const s = frame.to(p); return s[0].toFixed(1) + ' ' + s[1].toFixed(1); }).join('L'); }
 
+/* Points on the hole line at a straight distance from the pin, like sprinkler head markers. yds must be ascending. */
+function markerPoints(h, pin, yds) {
+  const line = h.line, L = h.length, step = 2, out = [];
+  let k = 0, sPrev = L, dPrev = E.dist(E.pointAt(line, L).p, pin);
+  while (k < yds.length && dPrev >= yds[k] * M) k++;
+  for (let s = L - step; s > -step && k < yds.length; s -= step) {
+    const sc = Math.max(0, s), dc = E.dist(E.pointAt(line, sc).p, pin);
+    while (k < yds.length && dc >= yds[k] * M) {
+      const want = yds[k] * M, sAt = sc + (sPrev - sc) * (dc - want) / ((dc - dPrev) || 1);
+      out.push({ y: yds[k], s: sAt, at: E.pointAt(line, sAt) });
+      k++;
+    }
+    sPrev = sc; dPrev = dc;
+    if (sc === 0) break;
+  }
+  return out;
+}
+/* Box of a map label beside the point m (user units), on side 1 (right) or -1 (left). */
+function labelBox(m, s, size, side, gap) {
+  const w = String(s).length * 0.6 * size, pad = size / 8, x = m[0] + side * gap;
+  return { x, y: m[1] + 0.36 * size, anchor: side > 0 ? 'start' : 'end',
+    x0: (side > 0 ? x : x - w) - pad, x1: (side > 0 ? x + w : x) + pad, y0: m[1] - 0.36 * size - pad, y1: m[1] + 0.36 * size + pad };
+}
+function boxHits(b, ob) {
+  if (ob.r != null) {
+    const cx = Math.max(b.x0, Math.min(ob.x, b.x1)), cy = Math.max(b.y0, Math.min(ob.y, b.y1));
+    return (cx - ob.x) * (cx - ob.x) + (cy - ob.y) * (cy - ob.y) < ob.r * ob.r;
+  }
+  if (ob.seg) return segHitsBox(ob.seg[0], ob.seg[1], { x0: b.x0 - ob.pad, y0: b.y0 - ob.pad, x1: b.x1 + ob.pad, y1: b.y1 + ob.pad });
+  if (ob.pts) return ob.pts.some(p => p[0] > b.x0 - ob.pad && p[0] < b.x1 + ob.pad && p[1] > b.y0 - ob.pad && p[1] < b.y1 + ob.pad)
+    || (ob.area && inPoly([(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], ob.pts));
+  return b.x0 < ob.x1 && b.x1 > ob.x0 && b.y0 < ob.y1 && b.y1 > ob.y0;
+}
+/* Does the segment a-b cross the box? Liang-Barsky clipping. */
+function segHitsBox(a, c, r) {
+  const dx = c[0] - a[0], dy = c[1] - a[1];
+  let t0 = 0, t1 = 1;
+  for (const [p, q] of [[-dx, a[0] - r.x0], [dx, r.x1 - a[0]], [-dy, a[1] - r.y0], [dy, r.y1 - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; } else { if (t < t0) return false; if (t < t1) t1 = t; }
+  }
+  return true;
+}
+function segsCross(p, q, a, c) {
+  const cr = (o, x, y) => (x[0] - o[0]) * (y[1] - o[1]) - (x[1] - o[1]) * (y[0] - o[0]);
+  return cr(p, q, a) * cr(p, q, c) < 0 && cr(a, c, p) * cr(a, c, q) < 0;
+}
+function inPoly(p, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], c = poly[j];
+    if ((a[1] > p[1]) !== (c[1] > p[1]) && p[0] < (c[0] - a[0]) * (p[1] - a[1]) / (c[1] - a[1]) + a[0]) inside = !inside;
+  }
+  return inside;
+}
+/* Labels slide away from the shot pattern oval in 4 px steps, up to 24 px, before they try the other side (DESIGN.md V1-4). */
+const LABEL_SLIDE = { step: 4, max: 24 };
+/* Try the preferred side, then the other. While a label only touches obstacles it can move away from (the oval's edge, marked soft,
+   or the aim marker, marked away, when the label is on the far side of it), it slides outward on the same side.
+   Any other obstacle (pin, golfer, another mark or label) sends it straight to the other side, so a label never touches one.
+   Returns null when both sides fail, and the label is dropped (DESIGN.md "Distance markers and labels", V1-4). u is metres per screen px. */
+function placeLabel(m, s, size, side, gap, obstacles, inView, u) {
+  for (const sd of [side, -side]) {
+    const canSlide = ob => ob.soft || (ob.away && sd * (ob.x - m[0]) <= 2 * u);
+    for (let i = 0; i * LABEL_SLIDE.step <= LABEL_SLIDE.max; i++) {
+      const b = labelBox(m, s, size, sd, gap + i * LABEL_SLIDE.step * u);
+      if (!inView(b)) break;
+      const hits = obstacles.filter(ob => boxHits(b, ob));
+      if (!hits.length) return b;
+      if (!hits.every(canSlide)) break;
+    }
+  }
+  return null;
+}
+/* Target point leg label (V2-5): beside the leg a-b, on the side away from the other leg's far end o.
+   Any obstacle slides it away from the leg in 4 px steps, up to 24 px, before it tries the other side. It starts at the leg's
+   midpoint; if both sides fail there it tries further along the same leg (a short leg can run almost wholly inside the oval),
+   and only then is it dropped (the panel still shows both numbers). A label never slides across a line (the aim line, the other leg),
+   so it always stays beside its own leg. obstacles must not hold the label's own leg. gap is the space from the leg to the label's box. */
+function placeLegLabel(a, c, o, s, size, gap, obstacles, inView, u) {
+  const d = E.unit(E.sub(c, a));
+  let n = [-d[1], d[0]];
+  if (n[0] * (o[0] - (a[0] + c[0]) / 2) + n[1] * (o[1] - (a[1] + c[1]) / 2) > 0) n = [-n[0], -n[1]];
+  const w = String(s).length * 0.6 * size, pad = size / 8, hw = w / 2 + pad, hh = 0.36 * size + pad;
+  for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+    const at = [a[0] + (c[0] - a[0]) * f, a[1] + (c[1] - a[1]) * f];
+    for (const sd of [1, -1]) {
+      const nx = n[0] * sd, ny = n[1] * sd, ext = Math.abs(nx) * hw + Math.abs(ny) * hh;
+      for (let i = 0; i * LABEL_SLIDE.step <= LABEL_SLIDE.max; i++) {
+        const r = gap + i * LABEL_SLIDE.step * u + ext, cx = at[0] + nx * r, cy = at[1] + ny * r;
+        const b = { x: cx, y: cy + 0.36 * size, anchor: 'middle', x0: cx - hw, x1: cx + hw, y0: cy - hh, y1: cy + hh };
+        if (!inView(b) || obstacles.some(ob => ob.seg && segsCross(at, [cx, cy], ob.seg[0], ob.seg[1]))) break;
+        if (!obstacles.some(ob => boxHits(b, ob))) return b;
+      }
+    }
+  }
+  return null;
+}
+
+let lastMap = null, mapRaf = 0;
 function drawMap(h, O, oMode) {
+  lastMap = [h, O, oMode];
   frame = makeFrame(h);
   vb = computeViewBox(h, O, oMode);
   const u = 1 / vb.pxm; /* metres per screen pixel */
+  const n1 = v => v.toFixed(1), n2 = v => v.toFixed(2), px = v => (v * u).toFixed(2);
   const svg = $('#map');
-  svg.setAttribute('viewBox', [vb.x, vb.y, vb.w, vb.h].map(v => v.toFixed(1)).join(' '));
-  const order = ['woods', 'rough', 'fairway', 'tee', 'path', 'water', 'stream', 'bunker', 'green'];
+  svg.setAttribute('viewBox', [vb.x, vb.y, vb.w, vb.h].map(n1).join(' '));
   const byT = {}; h.feats.forEach(f => { (byT[f.t] = byT[f.t] || []).push(f); });
-  let out = '<defs><pattern id="mow" width="' + (14 * u * 3).toFixed(1) + '" height="' + (14 * u * 3).toFixed(1) + '" patternUnits="userSpaceOnUse"><rect width="100%" height="50%" fill="rgba(255,255,255,.07)"/></pattern>'
-    + '<pattern id="trees" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.6" fill="rgba(0,0,0,.18)"/><circle cx="7.5" cy="7.5" r="2" fill="rgba(0,0,0,.14)"/></pattern></defs>';
-  out += '<rect x="' + (vb.x - 500) + '" y="' + (vb.y - 500) + '" width="' + (vb.w + 1000) + '" height="' + (vb.h + 1000) + '" fill="var(--rough)"/>';
-  for (const t of order) {
-    for (const f of byT[t] || []) {
-      if (t === 'woods') out += '<path d="' + featPath(f) + '" fill="var(--woods)" fill-rule="evenodd"/><path d="' + featPath(f) + '" fill="url(#trees)" fill-rule="evenodd"/>';
-      else if (t === 'rough') continue;
-      else if (t === 'fairway') out += '<path d="' + featPath(f) + '" fill="var(--fairway)" fill-rule="evenodd"/><path d="' + featPath(f) + '" fill="url(#mow)" fill-rule="evenodd"/>';
-      else if (t === 'tee') out += '<path d="' + featPath(f) + '" fill="var(--tee)" stroke="rgba(0,0,0,.15)" stroke-width="' + u + '"/>';
-      else if (t === 'path') out += '<path d="' + linePath(f.line) + '" fill="none" stroke="var(--path)" stroke-opacity=".7" stroke-width="' + Math.max(2.2, 2 * u) + '" stroke-linecap="round"/>';
-      else if (t === 'water') out += '<path d="' + featPath(f) + '" fill="var(--water)" fill-rule="evenodd" stroke="rgba(255,255,255,.35)" stroke-width="' + u + '"/>';
-      else if (t === 'stream') out += '<path d="' + linePath(f.line) + '" fill="none" stroke="var(--water)" stroke-width="' + Math.max(f.w, 3 * u) + '" stroke-linecap="round"/>';
-      else if (t === 'bunker') out += '<path d="' + featPath(f) + '" fill="var(--sand)" stroke="rgba(120,100,50,.35)" stroke-width="' + u + '" fill-rule="evenodd"/>';
-      else if (t === 'green') out += '<path d="' + featPath(f) + '" fill="' + (f === h.green ? 'var(--green)' : 'var(--fringe)') + '" stroke="var(--fringe)" stroke-width="' + (2.5 * u) + '"/>';
-    }
+  const ACC = 'var(--accent)', INK = 'var(--map-ink)', HALO = 'var(--map-halo)';
+  const circ = (c, r, attrs) => '<circle cx="' + n1(c[0]) + '" cy="' + n1(c[1]) + '" r="' + n2(r) + '" ' + attrs + '/>';
+  const seg = (a, b, attrs) => '<line x1="' + n1(a[0]) + '" y1="' + n1(a[1]) + '" x2="' + n1(b[0]) + '" y2="' + n1(b[1]) + '" ' + attrs + '/>';
+  /* Patterns in screen px: mowing bands 42 px wide across the line of play, two tree dots per 9 px tile. */
+  let out = '<defs><pattern id="mow" width="' + px(84) + '" height="' + px(84) + '" patternUnits="userSpaceOnUse"><rect width="100%" height="50%" fill="var(--map-mow)"/></pattern>'
+    + '<pattern id="trees" width="' + px(9) + '" height="' + px(9) + '" patternUnits="userSpaceOnUse"><circle cx="' + px(3) + '" cy="' + px(3) + '" r="' + px(2.6) + '" fill="' + INK + '" fill-opacity=".18"/><circle cx="' + px(7.5) + '" cy="' + px(7.5) + '" r="' + px(2) + '" fill="' + INK + '" fill-opacity=".14"/></pattern></defs>';
+  out += '<rect x="' + n1(vb.x - 500) + '" y="' + n1(vb.y - 500) + '" width="' + n1(vb.w + 1000) + '" height="' + n1(vb.h + 1000) + '" fill="var(--map-rough)"/>';
+  const each = (t, fn) => (byT[t] || []).forEach(fn);
+  each('woods', f => { const d = featPath(f); out += '<path d="' + d + '" fill="var(--map-woods)" fill-rule="evenodd"/><path d="' + d + '" fill="url(#trees)" fill-rule="evenodd"/>'; });
+  each('fairway', f => { const d = featPath(f); out += '<path d="' + d + '" fill="var(--map-fairway)" fill-rule="evenodd"/><path d="' + d + '" fill="url(#mow)" fill-rule="evenodd"/>'; });
+  /* Thin data: with no fairway mapped, a faint corridor along the hole line keeps the shape of the hole readable without claiming a real fairway. */
+  if (!byT.fairway && h.par > 3 && h.length > 60) {
+    const s0 = Math.min(h.length * 0.3, 140), s1 = Math.max(s0, h.length - 25), pts = [];
+    for (let s = s0; s < s1; s += 10) pts.push(E.pointAt(h.line, s).p);
+    pts.push(E.pointAt(h.line, s1).p);
+    if (pts.length > 1) out += '<path d="' + linePath(pts) + '" fill="none" stroke="var(--map-fairway)" stroke-opacity=".35" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>';
   }
-  out += '<path d="' + linePath(h.line) + '" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="' + (1.5 * u) + '" stroke-dasharray="' + (6 * u) + ' ' + (5 * u) + '"/>';
+  each('tee', f => { out += '<path d="' + featPath(f) + '" fill="var(--map-tee)" fill-rule="evenodd" stroke="' + INK + '" stroke-opacity=".2" stroke-width="' + px(1) + '"/>'; });
+  if (!h.teeBoxes || !h.teeBoxes.length) out += '<rect x="-5" y="-3" width="10" height="6" fill="var(--map-tee)" stroke="' + INK + '" stroke-opacity=".2" stroke-width="' + px(1) + '"/>';
+  each('path', f => { out += '<path d="' + linePath(f.line) + '" fill="none" stroke="var(--map-path)" stroke-opacity=".8" stroke-width="' + px(2.5) + '" stroke-linecap="round" stroke-linejoin="round"/>'; });
+  each('water', f => { out += '<path d="' + featPath(f) + '" fill="var(--map-water)" fill-rule="evenodd" stroke="var(--map-water-edge)" stroke-width="' + px(1.5) + '"/>'; });
+  each('stream', f => { out += '<path d="' + linePath(f.line) + '" fill="none" stroke="var(--map-water)" stroke-width="' + n2(Math.max(f.w, 3 * u)) + '" stroke-linecap="round" stroke-linejoin="round"/>'; });
+  each('bunker', f => { out += '<path d="' + featPath(f) + '" fill="var(--map-sand)" fill-rule="evenodd" stroke="var(--map-sand-edge)" stroke-width="' + px(1) + '"/>'; });
+  each('green', f => { out += '<path d="' + featPath(f) + '" fill="' + (f === h.green ? 'var(--map-green)' : 'var(--map-fringe)') + '" fill-rule="evenodd" stroke="var(--map-fringe)" stroke-width="' + px(3) + '" stroke-linejoin="round"/>'; });
+  /* Thin data: no green mapped, so draw a typical green at the hole end with a dashed ring to show it is a guess. */
+  if (!h.green) out += circ(frame.to(h.greenCentre), GREEN_GUESS_R, 'fill="var(--map-green)" stroke="var(--map-fringe)" stroke-width="' + px(3) + '" stroke-dasharray="' + px(6) + ' ' + px(4) + '"');
+  /* Out of bounds, like white stakes. */
+  each('oob', f => {
+    const d = f.outer ? featPath(f) : f.line ? linePath(f.line) : '';
+    if (d) out += '<path d="' + d + '" fill="none" stroke="' + HALO + '" stroke-width="' + px(4) + '"/><path d="' + d + '" fill="none" stroke="#fff" stroke-width="' + px(2) + '" stroke-dasharray="' + px(2) + ' ' + px(6) + '"/>';
+  });
+  out += '<path d="' + linePath(h.line) + '" fill="none" stroke="var(--map-line)" stroke-width="' + px(1.5) + '" stroke-dasharray="' + px(6) + ' ' + px(5) + '"/>';
 
-  /* yardage ticks to the pin along the hole line */
-  const pin = pinOf(), L = h.length, fs = 12 * u;
-  [100, 150, 200, 250].forEach(y => {
-    const s = L - y * M; if (s < 20) return;
-    const pt = E.pointAt(h.line, s), a = frame.to(E.add(pt.p, E.mul(E.right(pt.dir), -9))), b = frame.to(E.add(pt.p, E.mul(E.right(pt.dir), 9)));
-    out += '<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + b[0].toFixed(1) + '" y2="' + b[1].toFixed(1) + '" stroke="#fff" stroke-opacity=".7" stroke-width="' + (1.5 * u) + '"/>';
-    out += txt(a[0] - 3 * u, a[1] + fs * 0.35, y, fs, 'end', '#fff');
+  const pin = pinOf(), pp = frame.to(pin), g = frame.to(O);
+  const aim = aimMarks(O, 32), A = aim ? frame.to(aim.A) : null, t = target ? frame.to(target) : null;
+  /* Small oval (V1-4): under 14 px short radius on screen, the aim marker is its centre dot only, so ring and dashes do not merge. */
+  const aimDotOnly = aim && Math.min(aim.rx, aim.ry) * vb.pxm < 14;
+  const inBox = (p, m) => p[0] > vb.x - m && p[0] < vb.x + vb.w + m && p[1] > vb.y - m && p[1] < vb.y + vb.h + m;
+
+  /* Distance markers at 100, 150 and 200 yd from the pin in course colours, and a 250 tick. Not in green view, and not behind the golfer. */
+  const marks = [];
+  if (zoom !== 'green') {
+    const dGolfer = E.dist(O, pin) * YD;
+    markerPoints(h, pin, [100, 150, 200, 250]).forEach(mk => {
+      if (mk.s < 20 || mk.y > dGolfer - 5) return; /* on the tee box, behind the golfer or a step ahead */
+      const m = frame.to(mk.at.p);
+      /* Skip a marker off the map, under the golfer or the target point, or hidden by the aim marker: within 9 px of the aim point
+         with the ring, 4 px with the centre dot only, which is drawn over the disc (V2-2). */
+      const near = (c, r) => c && Math.hypot(m[0] - c[0], m[1] - c[1]) < r * u;
+      if (!inBox(m, 0) || near(g, 20) || near(A, aimDotOnly ? 4 : 9) || near(t, 16)) return;
+      const q = frame.to(E.add(mk.at.p, mk.at.dir)), d = E.unit(E.sub(q, m));
+      marks.push({ y: mk.y, m, d });
+    });
+  }
+  /* Tracked shots and the oval's edge are obstacles for the labels, so work them out before placing labels. */
+  const hs = round && round.holes[holeIdx];
+  const placed = hs ? hs.shots.filter(s => s.lat != null) : [];
+  const shotPts = placed.map(s => frame.to(C.proj.xy(s.lat, s.lon)));
+  const ovalEdge = aim ? aim.edge.map(frame.to) : null;
+  /* Marker labels: beside the marker, away from the aim point, sliding outward off the oval and the aim marker;
+     the pin, golfer and other marks send a label to the other side. A mark whose label is dropped is not drawn (V1-4). */
+  const obstacles = [{ x: pp[0], y: pp[1], r: 5 * u }, { x0: pp[0] - 3 * u, y0: pp[1] - 25 * u, x1: pp[0] + 15 * u, y1: pp[1] + 2 * u }, { x: g[0], y: g[1], r: 11.5 * u }];
+  /* The aim marker: its ring with 2 px to spare, or its centre dot on a small oval. Sliding outward moves a label away from it. */
+  if (A) obstacles.push({ x: A[0], y: A[1], r: (aimDotOnly ? 5 : 11.5) * u, away: true });
+  if (ovalEdge) obstacles.push({ pts: ovalEdge, pad: 2 * u, soft: true });
+  /* The target point and its legs: a leg sends a marker label to the other side, so a leg never runs through a number
+     and never separates a number from its mark (V2-5). */
+  if (t) obstacles.push({ x: t[0], y: t[1], r: 11 * u }, { seg: [g, t], pad: 2 * u, leg: 0 }, { seg: [t, pp], pad: 2 * u, leg: 1 });
+  shotPts.forEach(s => obstacles.push({ x: s[0], y: s[1], r: 6 * u }));
+  marks.forEach(k => { k.ob = { x: k.m[0], y: k.m[1], r: 7 * u }; obstacles.push(k.ob); });
+  const visBottom = vb.y + vb.fitH * u;
+  const inView = b => b.x0 > vb.x + 4 * u && b.x1 < vb.x + vb.w - 4 * u && b.y0 > vb.y + 4 * u && b.y1 < visBottom - 4 * u
+    && !(b.x0 < vb.x + MAP_TOOLS.w * u && b.y1 > vb.y + vb.h - MAP_TOOLS.h * u)
+    && !(b.x1 > vb.x + vb.w - MAP_CREDIT.w * u && b.y1 > vb.y + vb.h - MAP_CREDIT.h * u);
+  const fs = 15 * u;
+  marks.forEach(k => {
+    const side = A && Math.abs(A[0] - k.m[0]) > 2 * u ? (A[0] > k.m[0] ? -1 : 1) : 1;
+    k.b = placeLabel(k.m, k.y, fs, side, 10 * u, obstacles, inView, u);
+    if (k.b) obstacles.push(k.b);
+    else obstacles.splice(obstacles.indexOf(k.ob), 1);
+  });
+  const drawMarks = () => marks.forEach(k => {
+    if (!k.b) return;
+    if (k.y === 250) {
+      const n = [-k.d[1] * 6 * u, k.d[0] * 6 * u], a = [k.m[0] - n[0], k.m[1] - n[1]], b = [k.m[0] + n[0], k.m[1] + n[1]];
+      out += seg(a, b, 'stroke="' + HALO + '" stroke-width="' + px(4) + '" stroke-linecap="round"') + seg(a, b, 'stroke="#fff" stroke-width="' + px(2) + '" stroke-linecap="round"');
+    } else out += circ(k.m, 5 * u, 'fill="var(--marker-' + k.y + ')" stroke="' + INK + '" stroke-width="' + px(1.5) + '"');
   });
 
-  /* caddie plan: aim point and shot pattern */
-  if (planRes && planRes.best && planRes.kind !== 'putt') {
-    const B = planRes.best, A = frame.to(B.A), o = frame.to(O);
-    const ang = Math.atan2(A[1] - o[1], A[0] - o[0]) * 180 / Math.PI + 90;
-    out += '<line x1="' + o[0].toFixed(1) + '" y1="' + o[1].toFixed(1) + '" x2="' + A[0].toFixed(1) + '" y2="' + A[1].toFixed(1) + '" stroke="var(--flag)" stroke-width="' + (2 * u) + '" stroke-opacity=".9"/>';
-    out += '<ellipse cx="' + A[0].toFixed(1) + '" cy="' + A[1].toFixed(1) + '" rx="' + (2 * B.sd.lat).toFixed(1) + '" ry="' + (2 * B.sd.dist).toFixed(1) + '" transform="rotate(' + ang.toFixed(1) + ' ' + A[0].toFixed(1) + ' ' + A[1].toFixed(1) + ')" fill="rgba(242,193,46,.18)" stroke="var(--flag)" stroke-width="' + (1.5 * u) + '" stroke-dasharray="' + (4 * u) + ' ' + (3 * u) + '"/>';
-    out += '<circle cx="' + A[0].toFixed(1) + '" cy="' + A[1].toFixed(1) + '" r="' + (6 * u) + '" fill="none" stroke="var(--flag)" stroke-width="' + (2.5 * u) + '"/><circle cx="' + A[0].toFixed(1) + '" cy="' + A[1].toFixed(1) + '" r="' + (1.8 * u) + '" fill="var(--flag)"/>';
-  }
   /* widest landing area from the tee */
   if (planRes && planRes.window && !planRes.window.uniform) {
     const wdw = planRes.window;
     [wdw.from, wdw.to].forEach(sy => {
       const pt = E.pointAt(h.line, sy * M), c = E.add(pt.p, E.mul(E.right(pt.dir), (wdw.centre || 0) * M)), hw = wdw.w / 2 * M;
       const a = frame.to(E.add(c, E.mul(E.right(pt.dir), -hw))), b = frame.to(E.add(c, E.mul(E.right(pt.dir), hw)));
-      out += '<line x1="' + a[0].toFixed(1) + '" y1="' + a[1].toFixed(1) + '" x2="' + b[0].toFixed(1) + '" y2="' + b[1].toFixed(1) + '" stroke="#fff" stroke-width="' + (2 * u) + '" stroke-dasharray="' + (2 * u) + ' ' + (3 * u) + '"/>';
+      out += seg(a, b, 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(a, b, 'stroke="#fff" stroke-width="' + px(2) + '" stroke-dasharray="' + px(2) + ' ' + px(3) + '"');
     });
   }
   /* tracked shots */
-  const hs = round && round.holes[holeIdx];
-  const placed = hs ? hs.shots.filter(s => s.lat != null) : [];
   if (placed.length) {
-    const sp = placed.map(s => C.proj.xy(s.lat, s.lon));
-    out += '<path d="' + linePath(sp) + '" fill="none" stroke="#fff" stroke-width="' + (1.5 * u) + '"/>';
-    sp.forEach(p => { const s = frame.to(p); out += '<circle cx="' + s[0].toFixed(1) + '" cy="' + s[1].toFixed(1) + '" r="' + (4 * u) + '" fill="#fff" stroke="var(--ink)" stroke-width="' + u + '"/>'; });
+    if (placed.length > 1) out += '<path d="' + linePath(placed.map(s => C.proj.xy(s.lat, s.lon))) + '" fill="none" stroke="#fff" stroke-width="' + px(1.5) + '"/>';
+    shotPts.forEach(s => { out += circ(s, 4 * u, 'fill="#fff" stroke="' + INK + '" stroke-width="' + px(1.5) + '"'); });
   }
-  /* pin */
-  const pp = frame.to(pin);
-  out += '<line x1="' + pp[0].toFixed(1) + '" y1="' + pp[1].toFixed(1) + '" x2="' + pp[0].toFixed(1) + '" y2="' + (pp[1] - 22 * u).toFixed(1) + '" stroke="#fff" stroke-width="' + (1.6 * u) + '"/>'
-    + '<path d="M' + pp[0].toFixed(1) + ' ' + (pp[1] - 22 * u).toFixed(1) + 'l' + (12 * u).toFixed(1) + ' ' + (4 * u).toFixed(1) + 'l' + (-12 * u).toFixed(1) + ' ' + (4 * u).toFixed(1) + 'z" fill="var(--danger)"/>'
-    + '<circle cx="' + pp[0].toFixed(1) + '" cy="' + pp[1].toFixed(1) + '" r="' + (2 * u) + '" fill="#fff"/>';
-  /* target */
-  if (target) {
-    const t = frame.to(target), o = frame.to(O);
+  /* caddie plan: aim line and shot pattern oval, then the discs, then the aim marker, each yellow mark over a dark halo */
+  if (aim) {
+    const dx = A[0] - g[0], dy = A[1] - g[1], dl = Math.hypot(dx, dy) || 1, ringR = aimDotOnly ? 3 : 7;
+    if (dl > (ringR + 2) * u) {
+      const end = [A[0] - dx / dl * ringR * u, A[1] - dy / dl * ringR * u];
+      out += seg(g, end, 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(g, end, 'stroke="' + ACC + '" stroke-width="' + px(2) + '"');
+    }
+    const ang = Math.atan2(dy, dx) * 180 / Math.PI + 90;
+    const ell = '<ellipse cx="' + n1(A[0]) + '" cy="' + n1(A[1]) + '" rx="' + n1(aim.rx) + '" ry="' + n1(aim.ry) + '" transform="rotate(' + n1(ang) + ' ' + n1(A[0]) + ' ' + n1(A[1]) + ')" ';
+    out += ell + 'fill="var(--map-oval-fill)" stroke="' + HALO + '" stroke-width="' + px(4) + '"/>';
+    out += ell + 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2) + '" stroke-dasharray="' + px(5) + ' ' + px(4) + '"/>';
+  }
+  /* distance discs and the 250 tick: over the oval, under the aim marker (V2-2) */
+  drawMarks();
+  if (aim) {
+    if (!aimDotOnly) out += circ(A, 7 * u, 'fill="none" stroke="' + HALO + '" stroke-width="' + px(4.5) + '"') + circ(A, 7 * u, 'fill="none" stroke="' + ACC + '" stroke-width="' + px(2.5) + '"');
+    out += circ(A, 3 * u, 'fill="' + HALO + '"') + circ(A, 2 * u, 'fill="' + ACC + '"');
+  }
+  /* marker labels, drawn after the oval so it never hides a number */
+  marks.forEach(k => { if (k.b) out += txt(k.b.x, k.b.y, k.y, fs, k.b.anchor); });
+  /* pin: white staff with a halo, red flag, white cup */
+  const top = [pp[0], pp[1] - 22 * u];
+  out += seg(pp, [top[0], top[1] - 0.5 * u], 'stroke="' + HALO + '" stroke-width="' + px(4) + '"') + seg(pp, top, 'stroke="#fff" stroke-width="' + px(2) + '"')
+    + '<path d="M' + n1(top[0]) + ' ' + n1(top[1]) + 'l' + n2(13 * u) + ' ' + n2(4.5 * u) + 'l' + n2(-13 * u) + ' ' + n2(4.5 * u) + 'z" fill="var(--map-pin)" stroke="#fff" stroke-width="' + px(1) + '" stroke-linejoin="round"/>'
+    + circ(pp, 2.5 * u, 'fill="#fff" stroke="' + INK + '" stroke-width="' + px(1) + '"');
+  /* target point (tap with no tool on) */
+  if (t) {
     const d1 = yd(E.dist(O, target)), d2 = yd(E.dist(target, pin));
-    out += '<polyline points="' + o.join(',') + ' ' + t.join(',') + ' ' + pp.join(',') + '" fill="none" stroke="#fff" stroke-width="' + (2 * u) + '"/>';
-    out += '<circle cx="' + t[0].toFixed(1) + '" cy="' + t[1].toFixed(1) + '" r="' + (9 * u) + '" fill="rgba(255,255,255,.25)" stroke="#fff" stroke-width="' + (2 * u) + '"/>';
-    out += txt((o[0] + t[0]) / 2 + 6 * u, (o[1] + t[1]) / 2, d1, 16 * u, 'start', '#fff', true);
-    out += txt((t[0] + pp[0]) / 2 + 6 * u, (t[1] + pp[1]) / 2, d2, 16 * u, 'start', '#fff', true);
+    const legs = '<polyline points="' + [g, t, pp].map(p => n1(p[0]) + ',' + n1(p[1])).join(' ') + '" fill="none" stroke-linejoin="round" ';
+    out += legs + 'stroke="' + HALO + '" stroke-width="' + px(4) + '"/>' + legs + 'stroke="#fff" stroke-width="' + px(2) + '"/>';
+    out += circ(t, 9 * u, 'fill="#fff" fill-opacity=".25" stroke="#fff" stroke-width="' + px(2) + '"');
+    const fs2 = 17 * u;
+    /* Leg labels avoid everything a marker label does (both legs included), plus the aim line and the inside of the oval (V2-5). */
+    const legObs = obstacles.slice();
+    if (aim) legObs.push({ seg: [g, A], pad: 2 * u }, { pts: ovalEdge, pad: 2 * u, area: true });
+    [[g, t, pp, d1], [t, pp, g, d2]].forEach(([a, b, o, d], li) => {
+      const lb = placeLegLabel(a, b, o, d, fs2, 6 * u, legObs.filter(ob => ob.leg !== li), inView, u);
+      if (lb) { out += txt(lb.x, lb.y, d, fs2, lb.anchor); legObs.push(lb); }
+    });
   }
-  /* golfer */
-  const g = frame.to(O);
-  if (oMode === 'gps' && pos) out += '<circle cx="' + g[0].toFixed(1) + '" cy="' + g[1].toFixed(1) + '" r="' + Math.max(pos.acc, 3).toFixed(1) + '" fill="rgba(255,255,255,.15)"/>';
-  out += '<circle cx="' + g[0].toFixed(1) + '" cy="' + g[1].toFixed(1) + '" r="' + (7 * u) + '" fill="' + (oMode === 'gps' ? '#fff' : 'var(--flag)') + '" stroke="var(--ink)" stroke-width="' + (2.5 * u) + '"/>';
+  /* golfer, drawn last so it is always on top */
+  if (oMode === 'gps' && pos) out += circ(g, Math.max(pos.acc, 3), 'fill="#fff" fill-opacity=".15" stroke="#fff" stroke-opacity=".4" stroke-width="' + px(1) + '"');
+  out += circ(g, 8 * u, 'fill="' + (oMode === 'sim' ? ACC : '#fff') + '" stroke="' + INK + '" stroke-width="' + px(3) + '"');
   svg.innerHTML = out;
 }
-function txt(x, y, s, size, anchor, fill, bold) {
-  return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="' + size.toFixed(1) + '" text-anchor="' + anchor + '" fill="' + fill + '" font-family="Big Shoulders Display, Arial Narrow, sans-serif" font-weight="' + (bold ? 800 : 600) + '" paint-order="stroke" stroke="rgba(0,0,0,.55)" stroke-width="' + (size * 0.18).toFixed(2) + '">' + esc(s) + '</text>';
+/* Map label: font-ui 700 with tabular numerals, white over a dark halo a quarter of the font size wide. */
+function txt(x, y, s, size, anchor) {
+  return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="' + size.toFixed(2) + '" text-anchor="' + anchor + '" fill="var(--map-label)" font-weight="700" style="font-family:var(--font-ui,var(--ui));font-variant-numeric:tabular-nums" paint-order="stroke" stroke="var(--map-halo)" stroke-width="' + (size / 4).toFixed(2) + '" stroke-linejoin="round">' + esc(s) + '</text>';
 }
+/* Redraw the map when its size changes or a sheet opens or closes over it, so the refit above the sheet (R13) follows. */
+function redrawMap() {
+  if (mapRaf) return;
+  mapRaf = requestAnimationFrame(() => {
+    mapRaf = 0;
+    if (lastMap && C && lastMap[0] === hole() && $('#play').classList.contains('on')) drawMap(lastMap[0], lastMap[1], lastMap[2]);
+  });
+}
+(function watchMapCover() {
+  const sh = $('#sheet');
+  if (sh) new MutationObserver(redrawMap).observe(sh, { attributes: true, attributeFilter: ['class'] });
+  if (window.ResizeObserver) { const ro = new ResizeObserver(redrawMap); ro.observe($('#map')); if (sh) ro.observe(sh); }
+})();
 $('#map').addEventListener('click', e => {
   if (!vb || !frame) return;
   const r = $('#map').getBoundingClientRect();
@@ -516,39 +814,82 @@ function sideWords(la, al) {
   if (Math.abs(al) >= 3) parts.push(Math.abs(al) + ' yd ' + (al < 0 ? 'short' : 'long'));
   return parts;
 }
+/* one short note for the panel: kind and side, water first, one line at SE width (about 24 characters) */
 function noteLine(notes) {
   if (!notes || !notes.length) return '';
-  const w = notes.filter(n => n.label === 'Water');
-  const n = (w.length ? w : notes).slice(0, 2).map(x => x.label + ' ' + x.side);
-  return n.join(', ');
+  const kinds = [];
+  for (const k of ['Water', 'Bunker']) {
+    const list = notes.filter(n => n.label === k);
+    if (!list.length) continue;
+    const word = k.toLowerCase();
+    let text;
+    if (list.length === 1) text = word + ' ' + list[0].side;
+    else {
+      const toks = [];
+      list.forEach(n => n.side.split(' ').forEach(t => { if (t !== 'beside' && !toks.includes(t)) toks.push(t); }));
+      const both = toks.includes('left') && toks.includes('right');
+      const rest = toks.filter(t => t !== 'left' && t !== 'right');
+      text = word + 's ' + (both ? (rest.length ? rest.join(' ') + ' and both sides' : 'both sides') : toks.length ? toks.join(' and ') : 'around');
+    }
+    kinds.push(text);
+  }
+  let line = kinds.join(', ');
+  if (line.length > 24) line = kinds[0];
+  if (line.length > 24) { const n = notes[0]; line = n.label.toLowerCase() + ' ' + n.side; }
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+/* probability wording that stays true to the engine's numbers */
+function tens(p) { return Math.round(p * 10); }
+/* a difference in average strokes as "1 shot in N": 0.05 is 1 in 20 */
+const oneIn = diff => { const nn = 1 / diff; return nn >= 10 ? Math.round(nn / 5) * 5 : Math.max(2, Math.round(nn)); };
+function whyText(B, flag) {
+  let t = 'The yellow oval holds about 9 of your 10 shots from here.';
+  if (flag) {
+    const diff = flag.e - B.e;
+    if (diff >= 0.02) t += ' Aiming here saves about 1 shot in ' + oneIn(diff) + ' over aiming at the flag.';
+    else t += ' Aiming here and at the flag score about the same; this aim keeps more balls on the green.';
+  }
+  const g = tens(B.pGreen);
+  t += g >= 10 ? ' Nearly all finish on the green.' : g <= 0 ? ' Few finish on the green.' : ' About ' + g + ' in 10 finish on the green.';
+  const bits = [];
+  const bad = (p, name) => { if (p < 0.005) return; const n = tens(p); bits.push(n >= 1 ? 'about ' + n + ' in 10 in ' + name : 'fewer than 1 in 10 in ' + name); };
+  bad(B.pSand, 'sand'); bad(B.pWet, 'water or out of bounds');
+  if (!bits.length) t += ' No sand or water in range.';
+  else t += ' ' + bits.join(', ').replace(/^./, c => c.toUpperCase()) + '.';
+  return t;
+}
+function plData(pl, e) {
+  const wind = !!(e && e.wind), temp = !!(e && e.tempC != null), elev = !!(e && e.elevO != null && e.elevT != null);
+  return { wind, temp, elev, any: wind || temp || elev };
 }
 function renderCaddie(O) {
   const clubEl = $('#cadClub'), textEl = $('#cadText');
+  const two = (l1, l2) => { textEl.innerHTML = '<span class="ln">' + esc(l1) + '</span>' + (l2 ? '<span class="ln note">' + esc(l2) + '</span>' : ''); };
+  $('#wx').hidden = true;
   const r = planRes;
-  if (!r) { clubEl.textContent = '…'; textEl.textContent = 'Reading the hole'; return; }
-  if (r.kind === 'error') { clubEl.textContent = '?'; textEl.textContent = 'Caddie error: ' + r.msg; return; }
-  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; textEl.innerHTML = 'Inside 15 ft, firm enough to finish past the hole. Outside 30 ft, the job is a tap-in second putt.'; return; }
-  if (r.kind === 'none') { clubEl.textContent = '–'; textEl.textContent = 'No shot found from here. Check your bag distances.'; return; }
+  if (!r) { clubEl.textContent = '…'; two('Reading the hole'); return; }
+  if (r.kind === 'error') { clubEl.textContent = '?'; two('Caddie error', r.msg); return; }
+  if (r.kind === 'putt') { clubEl.innerHTML = 'Putter<small>' + Math.round(r.dPin * 3) + ' ft</small>'; two('Finish past the hole.'); dockToast(); return; }
+  if (r.kind === 'none') { clubEl.textContent = '–'; two('No shot found from here.', 'Check your bag distances.'); return; }
   const B = r.best;
   if (r.kind === 'approach') {
     const name = (r.partial ? 'Soft ' : '') + r.club.name;
-    clubEl.innerHTML = esc(name) + '<small>plays ' + Math.round(B.pl.plays) + '</small>';
+    const dat = plData(B.pl, envFor(O, pinOf()));
+    const sub = dat.any && settings.playsLike ? 'plays ' + Math.round(B.pl.plays) : 'to ' + Math.round(B.pl.raw);
+    clubEl.innerHTML = esc(name) + '<small>' + sub + '</small>';
+    $('#wx').hidden = !(settings.playsLike && !dat.any);
     const sw = sideWords(B.la, B.al);
-    const saved = r.flag ? r.flag.e - B.e : 0;
-    let line = sw.length ? 'Aim ' + sw.join(' and ') + ' of the flag.' : 'Go at the flag.';
-    if (saved >= 0.03) line += ' Worth ' + saved.toFixed(2) + ' strokes over flag-hunting.';
-    const nl = noteLine(r.notes);
-    textEl.innerHTML = esc(line) + (nl ? '<span class="note">' + esc(nl) + '</span>' : '');
+    const line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? sw[0] + ' of the flag.' : sw.join(', ') + '.';
+    two(line, noteLine(r.notes));
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const la = B.la;
-    let line = Math.abs(la) < 3 ? 'Aim down the centre line.' : 'Aim ' + Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + ' of the centre line.';
-    if (B.pWet >= 0.04) line += ' ' + Math.round(B.pWet * 100) + '% of shots find trouble.';
-    else if (B.pFair) line += ' ' + Math.round(B.pFair * 100) + '% finish in the fairway.';
+    const line = Math.abs(la) < 3 ? 'Down the centre line.' : Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + ' of centre.';
     let note = '';
-    if (r.window) note = r.window.uniform ? 'Fairway is about ' + Math.round(r.window.w) + ' yd wide through your landing area' : 'Widest fairway: ' + r.window.from + ' to ' + r.window.to + ' yd, ' + Math.round(r.window.w) + ' yd across';
-    textEl.innerHTML = esc(line) + (note ? '<span class="note">' + esc(note) + '</span>' : '');
+    if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest ' + r.window.from + ' to ' + r.window.to + ' yd';
+    two(line, note);
   }
+  dockToast();
 }
 $('#cadMain').onclick = () => {
   const r = planRes;
@@ -557,15 +898,36 @@ $('#cadMain').onclick = () => {
   const sgn = v => (v >= 0 ? '+' : '') + Math.round(v);
   let html = '<h3>' + esc(r.kind === 'approach' ? (r.partial ? 'Soft ' : '') + r.club.name : r.club.name) + '</h3><dl class="detail">';
   if (r.kind === 'approach') {
-    html += '<dt>Distance</dt><dd>' + Math.round(pl.raw) + ' to your aim point. Plays ' + Math.round(pl.plays) + '.';
-    if (settings.playsLike) html += '<br>Wind ' + sgn(pl.wind) + (env.wind ? ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')' : ' (no data)') + ', temperature ' + sgn(pl.temp) + (env.tempC != null ? ' (' + Math.round(env.tempC) + '°C)' : '') + ', elevation ' + sgn(pl.elev) + '.';
+    html += '<dt>Distance</dt><dd>' + Math.round(pl.raw) + ' to your aim point.';
+    if (!settings.playsLike) html += ' Plays-like yardage is off in Settings.';
+    else {
+      const dat = plData(pl, envFor(originInfo().p, pinOf()));
+      if (!dat.any) html += ' No weather or elevation data yet, so no plays-like change.';
+      else {
+        const parts = [];
+        if (dat.wind) parts.push('wind ' + sgn(pl.wind) + ' (' + Math.round(env.wind.kmh) + ' km/h, ' + (pl.head > 1 ? 'into you' : pl.head < -1 ? 'behind you' : 'across') + ')');
+        if (dat.temp) parts.push('temperature ' + sgn(pl.temp) + ' (' + Math.round(env.tempC) + '°C)');
+        if (dat.elev) parts.push('elevation ' + sgn(pl.elev));
+        const miss = [!dat.wind && 'wind', !dat.temp && 'temperature', !dat.elev && 'elevation'].filter(Boolean);
+        html += ' Plays ' + Math.round(pl.plays) + ': ' + parts.join(', ') + '.' + (miss.length ? ' No ' + miss.join(' or ') + ' data.' : '');
+      }
+    }
     html += '</dd>';
     const sw = sideWords(B.la, B.al);
     html += '<dt>Aim</dt><dd>' + (sw.length ? sw.join(' and ') + ' of the flag' : 'At the flag') + (Math.abs(pl.drift) >= 2 ? '. Includes ' + Math.abs(Math.round(pl.drift)) + ' yd of wind drift to the ' + (pl.drift > 0 ? 'right' : 'left') : '') + '.</dd>';
-    html += '<dt>Why</dt><dd>Your shot pattern from here (the yellow oval holds about 9 of 10 shots) averages ' + B.e.toFixed(2) + ' strokes to hole out.' + (r.flag ? ' Aiming at the flag averages ' + r.flag.e.toFixed(2) + '.' : '') + ' Green ' + Math.round(B.pGreen * 100) + '%, sand ' + Math.round(B.pSand * 100) + '%, water or out ' + Math.round(B.pWet * 100) + '%.</dd>';
+    html += '<dt>Why</dt><dd>' + whyText(B, r.flag) + '</dd>';
   } else {
-    html += '<dt>Plan</dt><dd>Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in. Averages ' + B.e.toFixed(2) + ' strokes for the hole from here.</dd>';
-    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Trouble</th><th>Avg</th></tr>' + r.byClub.map(c => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + c.e.toFixed(2) + '</td></tr>').join('') + '</table></dd>';
+    /* tee-shot wording (DESIGN.md V3-1): no strokes to two decimals, only "1 shot in N" */
+    const ranked = r.byClub.slice().sort((p, q) => p.e - q.e), top = ranked[0], next = ranked[1];
+    let plan = 'Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in.';
+    if (next) {
+      const d = next.e - top.e;
+      plan += d < 0.02 ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves about 1 shot in ' + oneIn(d) + ' over ' + next.club.name + '.';
+    }
+    html += '<dt>Plan</dt><dd>' + esc(plan) + '</dd>';
+    const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < 0.02 ? 'Same' : '+1 in ' + oneIn(c.e - top.e));
+    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Trouble</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
+      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">+1 in 20 means about one extra shot every 20 times you play that club from here.</p>' : '') + '</dd>';
     if (r.profile) {
       const drv = settings.bag.reduce((m, c) => Math.max(m, c.carry + c.roll), 0);
       const at = r.profile.reduce((m, p) => (Math.abs(p.s - drv) < Math.abs(m.s - drv) ? p : m), r.profile[0]);
@@ -576,7 +938,7 @@ $('#cadMain').onclick = () => {
   if (r.notes && r.notes.length) html += '<dt>Around the green</dt><dd>' + r.notes.map(n => esc(n.label + ' ' + n.side)).join('<br>') + '</dd>';
   const h = hole(), c = r.ctx;
   html += '<dt>Map data for this hole</dt><dd>' + (h.green ? 'Green mapped' : 'No green mapped, using the hole end') + '. Fairways ' + c.fairways.length + ', bunkers ' + c.bunkers.length + ', water ' + c.water.length + ', woods ' + c.woods.length + '. The caddie only knows what OpenStreetMap shows.</dd></dl>';
-  openSheet(html);
+  openSheet(html, null, 'half');
 };
 
 /* ---------- main render ---------- */
@@ -585,19 +947,23 @@ function renderPlay() {
   const h = hole(), info = originInfo(), O = info.p, pin = pinOf();
   $('#hNum').textContent = h.n || holeIdx + 1;
   const hs = round && round.holes[holeIdx];
-  $('#hMeta').textContent = 'Par ' + h.par + '   ' + yd(h.length) + ' yds' + (h.hcp ? '   Hcp ' + h.hcp : '') + (hs && hs.score ? '   Scored ' + hs.score.strokes : '');
-  if (info.mode === 'gps') badge('GPS ±' + Math.max(1, Math.round(info.acc * YD)) + ' yd');
-  else if (info.mode === 'sim') badge('Planning from a tapped spot', true);
-  else badge(pos ? 'Not on this hole. Showing tee view.' : 'Showing tee view', true);
+  $('#hPar').textContent = 'Par ' + h.par + (hs && hs.score ? ' · Scored ' + hs.score.strokes : '');
+  $('#hSub').textContent = yd(h.length) + ' yd' + (h.hcp ? ' · Hcp ' + h.hcp : '');
+  /* yardage row */
   const fb = E.frontBack(O, h.green ? E.centroid(h.green.outer[0]) : pin, h.green);
-  const c = yd(E.dist(O, pin));
-  const env1 = envFor(O, pin);
-  const pl = env1 ? E.playsLike(c, E.bearing(O, pin), env1) : null;
-  $('#yard').innerHTML = '<div class="fb"><span>Back</span><span>' + (fb && fb.back ? yd(fb.back) : '–') + '</span></div><div class="c">' + c + '</div><div class="fb"><span>Front</span><span>' + (fb ? yd(fb.front) : '–') + '</span></div>'
-    + (pl && Math.abs(pl.plays - c) >= 2 ? '<div class="pl">Plays ' + Math.round(pl.plays) + '</div>' : '');
-  const t = $('#tgt');
-  if (target) { t.hidden = false; t.innerHTML = '<b>' + yd(E.dist(O, target)) + '</b>then ' + yd(E.dist(target, pin)) + ' to the flag'; }
-  else t.hidden = true;
+  let centre = yd(E.dist(O, pin)), l1 = 'Back', v1 = fb && fb.back ? yd(fb.back) : '–', two = true, l2 = 'Front', v2 = fb ? yd(fb.front) : '–';
+  if (target) { l1 = 'Target'; v1 = yd(E.dist(O, target)); two = true; l2 = 'To pin'; v2 = yd(E.dist(target, pin)); }
+  $('#yC').textContent = centre; $('#yL1').textContent = l1; $('#yV1').textContent = v1; $('#yV2').textContent = v2; $('#yL2').textContent = l2;
+  $('#yR2').hidden = !two;
+  $('#yC').classList.toggle('stale', info.mode === 'gps' && (!!gpsErr || gpsStale()));
+  if (info.mode === 'gps') {
+    const a = Math.max(1, Math.round(info.acc * YD));
+    if (gpsErr) setGps('No GPS', true);
+    else if (a > 15) setGps('Weak GPS ±' + a + ' yd', true);
+    else setGps('GPS ±' + a + ' yd', false);
+  } else if (info.mode === 'sim') setGps('From a spot', true);
+  else if (gpsErr) setGps(gpsErr, true);
+  else setGps(pos ? 'Tee view, not on this hole' : 'Starting GPS', false);
   drawMap(h, O, info.mode);
   schedulePlan(h, O, info.mode);
 }
@@ -619,7 +985,7 @@ function openScoreOnly() {
     b.innerHTML = '<h3>Hole ' + (h.n || holeIdx + 1) + ', par ' + h.par + '</h3>'
       + step('Strokes', 'strokes', sc.strokes) + step('Putts', 'putts', sc.putts) + step('Penalties', 'pen', sc.pen)
       + (h.par > 3 ? '<div class="stepper"><span>Tee shot</span><div class="seg">' + ['Left', 'Fairway', 'Right'].map(v => '<button data-fw="' + v + '" aria-pressed="' + (sc.fw === v) + '">' + v + '</button>').join('') + '</div></div>' : '')
-      + (hs.shots.length ? '<p style="margin-top:16px;color:var(--muted);font-size:13px">Tracked shots. Distance runs to the next spot.</p><ul class="list shots">' + shotRows(hs).map(r => '<li><span class="d">' + (r.d != null ? r.d : '·') + '</span><select data-s="' + r.i + '"><option value="">Club</option>' + settings.bag.map(c => '<option' + (r.s.club === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select><span style="font-size:12px;color:var(--muted)">' + (r.s.auto ? 'auto' : 'marked') + '</span><button class="btn small quiet" data-del="' + r.i + '">Remove</button></li>').join('') + '</ul>' : '')
+      + (hs.shots.length ? '<p class="lbl">Tracked shots. Distance runs to the next spot.</p><ul class="list shots">' + shotRows(hs).map(r => '<li><span class="d">' + (r.d != null ? r.d : '·') + '</span><select data-s="' + r.i + '"><option value="">Club</option>' + settings.bag.map(c => '<option' + (r.s.club === c.name ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select><span class="fine">' + (r.s.auto ? 'auto' : 'marked') + '</span><button class="btn small quiet" data-del="' + r.i + '">Remove</button></li>').join('') + '</ul>' : '')
       + '<div style="height:16px"></div><button class="btn primary" id="saveScore">Save and go to next hole</button>';
     b.querySelectorAll('[data-k]').forEach(x => x.onclick = () => { const k = x.dataset.k; sc[k] = Math.max(k === 'strokes' ? 1 : 0, sc[k] + (+x.dataset.d)); if (k === 'putts' && sc.putts >= sc.strokes) sc.strokes = sc.putts + 1; draw(b); });
     b.querySelectorAll('[data-fw]').forEach(x => x.onclick = () => { sc.fw = sc.fw === x.dataset.fw ? null : x.dataset.fw; draw(b); });
@@ -630,10 +996,10 @@ function openScoreOnly() {
       if (holeIdx < C.holes.length - 1) goHole(holeIdx + 1); else openCard();
     };
   };
-  openSheet('', draw);
+  openSheet('', draw, 'course');
 }
 function step(label, k, v) {
-  return '<div class="stepper"><span>' + label + '</span><div class="ctl"><button data-k="' + k + '" data-d="-1" aria-label="Less">−</button><span class="val">' + v + '</span><button data-k="' + k + '" data-d="1" aria-label="More">+</button></div></div>';
+  return '<div class="stepper"><span>' + label + '</span><div class="ctl"><button data-k="' + k + '" data-d="-1" aria-label="Fewer ' + label.toLowerCase() + '">−</button><span class="val">' + v + '</span><button data-k="' + k + '" data-d="1" aria-label="More ' + label.toLowerCase() + '">+</button></div></div>';
 }
 $('#scoreBtn').onclick = () => openLog(false);
 function cardHtml(r, course, cur) {
@@ -654,10 +1020,11 @@ function cardHtml(r, course, cur) {
 function openCard() {
   if (!round) return;
   const t = roundTotals(round, C);
-  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div style="height:16px"></div><button class="btn primary" id="fin">Finish round</button>', b => {
+  openSheet('<h3>' + esc(round.courseName) + '</h3><p>' + (t.n ? t.strokes + ' through ' + t.n + ' (' + (t.toPar > 0 ? '+' : '') + t.toPar + ')' : 'No holes scored yet') + '</p>' + cardHtml(round, C, holeIdx) + '<div class="sheet-actions"><button class="btn quiet" id="leave">Leave round</button><button class="btn primary" id="fin">Finish round</button></div>', b => {
     b.querySelectorAll('tr[data-h]').forEach(x => x.onclick = () => { closeSheet(); goHole(+x.dataset.h); });
     b.querySelector('#fin').onclick = () => { closeSheet(); finishRound(false); };
-  });
+    b.querySelector('#leave').onclick = () => { closeSheet(); show('home'); }; /* the round stays in progress */
+  }, 'course');
 }
 $('#cardBtn').onclick = openCard;
 function roundTotals(r, course) {
@@ -675,7 +1042,7 @@ function roundTotals(r, course) {
 /* ---------- history ---------- */
 function renderHistory() {
   const b = $('#historyBody');
-  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>Past rounds</h1></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>Past rounds</h1></div>';
   if (!rounds.length) html += '<p class="status">Finished rounds show up here.</p>';
   else html += '<ul class="list">' + rounds.map((r, i) => {
     const rec = store.get('cad.course.' + r.courseId, null), course = rec ? E.prepareCourse(rec) : null, t = roundTotals(r, course);
@@ -716,16 +1083,16 @@ function trackedByClub() {
 const median = a => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 function renderSettings() {
   const b = $('#settingsBody'), tr = trackedByClub();
-  b.innerHTML = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>Bag and settings</h1></div>'
-    + '<div class="stepper"><span>Handicap index<small style="display:block;color:var(--muted);font-size:13px">Sets how wide your shot pattern is</small></span><input class="field" id="hcp" type="number" inputmode="decimal" step="0.1" style="max-width:90px;text-align:center" value="' + settings.hcp + '"></div>'
-    + '<div class="block" style="margin-top:22px"><h2>Club distances in yards. Carry is in the air, roll is extra on the fairway.</h2><table class="bag"><tr><th>Club</th><th>Carry</th><th>Roll</th><th>Tracked</th></tr>'
+  b.innerHTML = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>Bag and settings</h1></div>'
+    + '<div class="stepper"><span>Handicap index<small class="fine" style="display:block">Sets how wide your shot pattern is</small></span><input class="field" id="hcp" type="number" inputmode="decimal" step="0.1" style="max-width:90px;text-align:center" value="' + settings.hcp + '"></div>'
+    + '<div class="block" style="margin-top:var(--space-6)"><h2>Club distances</h2><p class="note">Distances are in yards. Carry is in the air, roll is extra on the fairway.</p><table class="bag"><tr><th>Club</th><th>Carry</th><th>Roll</th><th>Tracked</th></tr>'
     + settings.bag.map((c, i) => { const t = tr[c.name]; const valid = t ? t.filter(d => d > (c.carry + c.roll) * 0.6) : []; return '<tr><td><input data-b="' + i + '" data-f="name" value="' + esc(c.name) + '"></td><td><input data-b="' + i + '" data-f="carry" type="number" inputmode="numeric" value="' + c.carry + '"></td><td><input data-b="' + i + '" data-f="roll" type="number" inputmode="numeric" value="' + c.roll + '"></td><td>' + (valid.length >= 3 ? median(valid) + ' (' + valid.length + ')' : '<span style="color:var(--muted)">' + valid.length + '</span>') + '</td></tr>'; }).join('')
-    + '</table><p style="font-size:13px;color:var(--muted)">Tracked is the median of your measured shots, spot to spot. That number is total distance, so compare it with carry plus roll.</p></div>'
+    + '</table><p class="fine">Tracked is the median of your measured shots, spot to spot. That number is total distance, so compare it with carry plus roll.</p></div>'
     + tog('playsLike', 'Plays-like yardage', 'Adjusts for wind, temperature and elevation from Open-Meteo')
     + tog('autoShots', 'Save shot spots automatically', 'Saves a spot when you stop for about 20 seconds away from your last one. Needs the app open.')
     + tog('keepAwake', 'Keep screen on during play', 'GPS stops when the screen locks. Uses more battery.')
-    + '<div class="block" style="margin-top:24px"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:10px 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small style="color:var(--muted)">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
-    + '<p style="font-size:12px;color:var(--muted)">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p>';
+    + '<div class="block" style="margin-top:var(--space-7)"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:var(--space-2) 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small class="fine">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
+    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p>';
   b.querySelector('#hcp').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { settings.hcp = Math.max(-5, Math.min(40, v)); saveSettings(); planKey = ''; } };
   b.querySelectorAll('[data-b]').forEach(x => x.onchange = () => {
     const c = settings.bag[+x.dataset.b], f = x.dataset.f;
@@ -770,7 +1137,7 @@ function openLog(onCourse) {
     if (log.length) html += '<div class="chips">' + log.map((s, i) => '<span class="chip c-' + s.end + '">' + (i + 1) + '. ' + RES_NAME[s.end] + (s.dir ? ' ' + DIR_NAME[s.dir].toLowerCase() : '') + (s.club ? ', ' + esc(s.club) : '') + '</span>').join('') + '</div>';
     if (!onGreen && !holed) {
       html += '<div class="lbl">Shot ' + (log.length + 1) + ' from ' + (last ? FROM[last.end] : 'the tee') + (pending ? '. Spot already saved.' : '') + '</div>';
-      html += '<div class="clubs">' + settings.bag.map(c => '<button data-club="' + esc(c.name) + '" aria-pressed="' + (logClub === c.name) + '">' + esc(c.name) + '</button>').join('') + '</div>';
+      html += '<div class="clubwrap"><div class="clubs">' + settings.bag.map(c => '<button data-club="' + esc(c.name) + '" aria-pressed="' + (logClub === c.name) + '">' + esc(c.name) + '</button>').join('') + '</div></div>';
       html += '<div class="res">' + RESULTS.map(([k, n]) => '<button class="c-' + k + '" data-res="' + k + '">' + n + '</button>').join('') + '</div>';
     }
     if (last && !['fairway', 'green', 'holed'].includes(last.end)) {
@@ -781,8 +1148,15 @@ function openLog(onCourse) {
       html += '<div class="lbl">First putt length</div><div class="seg wide">' + A.PUTT_BUCKETS.map(([n, v]) => '<button data-ft="' + v + '" aria-pressed="' + (ft === v) + '">' + n + '</button>').join('') + '</div>';
       html += '<div class="lbl">Putts. Tapping one saves the hole.</div><div class="res four">' + [1, 2, 3, 4].map(n => '<button class="c-green" data-putts="' + n + '">' + n + '</button>').join('') + '</div>';
     }
-    html += '<div class="row" style="margin-top:16px">' + (log.length ? '<button class="btn quiet small" id="undo">Undo last</button>' : '') + '<button class="btn quiet small" id="totalOnly">Enter total only</button></div>';
+    html += '<div class="row" style="margin-top:var(--space-4)">' + (log.length ? '<button class="btn quiet small" id="undo">Undo last</button>' : '') + '<button class="btn quiet small" id="totalOnly">Enter total only</button></div>';
     b.innerHTML = html;
+    const cl = b.querySelector('.clubs');
+    if (cl) { /* scroll the chosen club into the middle, and fade the edge while more clubs follow */
+      const on = cl.querySelector('[aria-pressed="true"]');
+      if (on) cl.scrollLeft = on.offsetLeft - (cl.clientWidth - on.offsetWidth) / 2;
+      const edge = () => cl.parentNode.classList.toggle('end', cl.scrollLeft + cl.clientWidth >= cl.scrollWidth - 4);
+      cl.onscroll = edge; edge();
+    }
     b.querySelectorAll('[data-club]').forEach(x => x.onclick = () => { logClub = logClub === x.dataset.club ? null : x.dataset.club; draw(b); });
     b.querySelectorAll('[data-res]').forEach(x => x.onclick = () => {
       const end = x.dataset.res;
@@ -813,7 +1187,7 @@ function openLog(onCourse) {
     };
     b.querySelector('#totalOnly').onclick = () => { closeSheet(); setTimeout(openScoreOnly, 250); };
   };
-  openSheet('', draw);
+  openSheet('', draw, 'course');
 }
 
 /* ---------- my game ---------- */
@@ -833,7 +1207,7 @@ function renderGame() {
   an.patterns = an.patterns.concat(simPatterns());
   weekPlan = D.buildPlan(wts.w, an.patterns, { minutes: settings.practiceMins, sessions: settings.sessions, where });
   const b = $('#gameBody');
-  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">‹ Back</button><h1>My game</h1></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" data-go="home">' + BACK + 'Back</button><h1>My game</h1></div>';
   html += '<p class="brand-sub" style="margin-top:0">Measured against a ' + settings.goal + ' handicap, your goal. ' + (an.st.rounds ? 'From your last ' + an.st.rounds + ' round' + (an.st.rounds > 1 ? 's' : '') + ', ' + an.st.loggedHoles + (an.st.loggedHoles === 1 ? ' hole' : ' holes') + ' with shot logs.' : '') + '</p>';
   if (!an.you && an.patterns.length) html += '<div class="block"><h2>Patterns</h2><ul class="plist">' + an.patterns.map(p => '<li>' + esc(p.text) + '</li>').join('') + '</ul></div>';
   if (an.you) {
@@ -860,11 +1234,11 @@ function renderGame() {
   if (wts.basis === 'focus') html += '<p class="fine" style="margin-top:0">Built from your focus order until you have 18 scored holes.</p>';
   if (weekPlan.note) html += '<p>' + esc(weekPlan.note) + '</p>';
   weekPlan.sessions.forEach((s, i) => {
-    html += '<div class="sess"><div class="row" style="justify-content:space-between"><b>Session ' + s.n + ', ' + s.mins + ' min</b><span class="fine">Main focus: ' + A.CAT_NAME[s.focus].toLowerCase() + '</span></div><ul>' + s.blocks.map(x => '<li><span>' + esc(D.byId[x.id].name) + '</span><span>' + x.mins + ' min</span></li>').join('') + '</ul><button class="btn primary" data-sess="' + i + '">Start session ' + s.n + '</button></div>';
+    html += '<div class="sess"><div class="row" style="justify-content:space-between"><b>Session ' + s.n + ', ' + s.mins + ' min</b><span class="fine">Main focus: ' + A.CAT_NAME[s.focus].toLowerCase() + '</span></div><ul>' + s.blocks.map(x => '<li><span>' + esc(D.byId[x.id].name) + '</span><span>' + x.mins + ' min</span></li>').join('') + '</ul><button class="btn ' + (i === 0 ? 'primary' : 'quiet') + '" data-sess="' + i + '">Start session ' + s.n + '</button></div>';
   });
   html += '<button class="btn quiet" id="setupBtn">Practice setup</button></div>';
   html += simBlock();
-  if (practiceLog.length) html += '<div class="block"><h2>Recent practice</h2><ul class="list">' + practiceLog.slice(0, 6).map(p => '<li class="row" style="justify-content:space-between;padding:10px 0"><span>' + new Date(p.date).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ', ' + A.CAT_NAME[p.focus].toLowerCase() + '</span><span class="fine">' + p.mins + ' min, ' + p.blocks.filter(x => x.score != null).length + ' scored drills</span></li>').join('') + '</ul></div>';
+  if (practiceLog.length) html += '<div class="block"><h2>Recent practice</h2><ul class="list">' + practiceLog.slice(0, 6).map(p => '<li class="row" style="justify-content:space-between;padding:var(--space-3) 0"><span>' + new Date(p.date).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) + ', ' + A.CAT_NAME[p.focus].toLowerCase() + '</span><span class="fine">' + p.mins + ' min, ' + p.blocks.filter(x => x.score != null).length + ' scored drills</span></li>').join('') + '</ul></div>';
   b.innerHTML = html;
   b.querySelectorAll('[data-sess]').forEach(x => x.onclick = () => startSession(weekPlan.sessions[+x.dataset.sess]));
   b.querySelector('#setupBtn').onclick = openSetup;
@@ -875,9 +1249,9 @@ function openSetup() {
   const draw = b => {
     const places = (key) => Object.keys(D.PLACES).map(p => '<button data-pl="' + key + ':' + p + '" aria-pressed="' + s[key].includes(p) + '">' + D.PLACES[p] + '</button>').join('');
     b.innerHTML = '<h3>Practice setup</h3>'
-      + '<div class="stepper"><span>Goal handicap</span><div class="ctl"><button data-st="goal:-1">−</button><span class="val">' + s.goal + '</span><button data-st="goal:1">+</button></div></div>'
-      + '<div class="stepper"><span>Minutes a week</span><div class="ctl"><button data-st="mins:-15">−</button><span class="val">' + s.mins + '</span><button data-st="mins:15">+</button></div></div>'
-      + '<div class="stepper"><span>Sessions a week</span><div class="ctl"><button data-st="sessions:-1">−</button><span class="val">' + s.sessions + '</span><button data-st="sessions:1">+</button></div></div>'
+      + '<div class="stepper"><span>Goal handicap</span><div class="ctl"><button data-st="goal:-1" aria-label="Less">−</button><span class="val">' + s.goal + '</span><button data-st="goal:1" aria-label="More">+</button></div></div>'
+      + '<div class="stepper"><span>Minutes a week</span><div class="ctl"><button data-st="mins:-15" aria-label="Less">−</button><span class="val">' + s.mins + '</span><button data-st="mins:15" aria-label="More">+</button></div></div>'
+      + '<div class="stepper"><span>Sessions a week</span><div class="ctl"><button data-st="sessions:-1" aria-label="Less">−</button><span class="val">' + s.sessions + '</span><button data-st="sessions:1" aria-label="More">+</button></div></div>'
       + '<div class="lbl">Season</div><div class="seg wide">' + [['auto', 'Auto'], ['outdoor', 'Outdoor'], ['indoor', 'Indoor']].map(([k, n]) => '<button data-season="' + k + '" aria-pressed="' + (s.season === k) + '">' + n + '</button>').join('') + '</div>'
       + '<p class="fine">Auto treats November to March as indoor season.</p>'
       + '<div class="lbl">Where you practise outdoors</div><div class="seg wrap">' + places('out') + '</div>'
@@ -916,17 +1290,17 @@ function renderSession() {
   const blk = sess.plan.blocks[sess.i], d = D.byId[blk.id], n = sess.plan.blocks.length;
   const mm = Math.floor(sess.left / 60), ss = sess.left % 60;
   const sc = sess.scores[blk.id], prev = lastScore(blk.id);
-  let html = '<div class="backbar"><button class="btn small quiet" id="sxit">‹ End</button><span class="fine">Drill ' + (sess.i + 1) + ' of ' + n + '</span></div>';
+  let html = '<div class="backbar"><button class="btn small quiet" id="sxit">' + BACK + 'End</button><span class="fine">Drill ' + (sess.i + 1) + ' of ' + n + '</span></div>';
   html += '<h1 class="dname">' + esc(d.name) + '</h1><p class="fine">' + (A.CAT_NAME[d.cat] || 'Warm-up') + ', ' + blk.mins + ' min</p>';
   html += '<div class="timer' + (sess.left === 0 ? ' up' : '') + '">' + mm + ':' + String(ss).padStart(2, '0') + '</div>';
-  html += '<div class="row"><button class="btn ' + (sess.running ? 'quiet' : 'flag') + '" id="tgo">' + (sess.running ? 'Pause' : sess.left === blk.mins * 60 ? 'Start timer' : 'Resume') + '</button></div>';
+  html += '<div class="row"><button class="btn ' + (sess.running ? 'quiet' : 'accent') + '" id="tgo">' + (sess.running ? 'Pause' : sess.left === blk.mins * 60 ? 'Start timer' : 'Resume') + '</button></div>';
   html += '<ol class="steps">' + d.steps.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>';
   if (d.score) {
     const v = sc == null ? (prev != null ? prev : Math.round(d.score.target)) : sc;
-    html += '<div class="stepper"><span>' + esc(d.score.label) + '<small style="display:block;color:var(--muted);font-size:13px">Target ' + d.score.target + (prev != null ? ', last time ' + prev : '') + '</small></span><div class="ctl"><button data-sc="-1">−</button><span class="val">' + v + '</span><button data-sc="1">+</button></div></div>';
+    html += '<div class="stepper"><span>' + esc(d.score.label) + '<small class="fine" style="display:block">Target ' + d.score.target + (prev != null ? ', last time ' + prev : '') + '</small></span><div class="ctl"><button data-sc="-1" aria-label="Lower score">−</button><span class="val">' + v + '</span><button data-sc="1" aria-label="Higher score">+</button></div></div>';
     if (sc == null) html += '<p class="fine">Adjust the number to record your score. It saves when you move on.</p>';
   }
-  html += '<div class="row" style="margin-top:18px">' + (sess.i > 0 ? '<button class="btn quiet" id="sprev">Previous</button>' : '') + '<button class="btn primary" id="snext">' + (sess.i === n - 1 ? 'Finish session' : 'Next drill') + '</button></div>';
+  html += '<div class="row" style="margin-top:18px">' + (sess.i > 0 ? '<button class="btn quiet" id="sprev">Previous</button>' : '') + '<button class="btn ' + (sess.i === n - 1 ? 'primary' : 'quiet') + '" id="snext">' + (sess.i === n - 1 ? 'Finish session' : 'Next drill') + '</button></div>';
   const b = $('#sessionBody');
   b.innerHTML = html;
   b.querySelector('#tgo').onclick = () => { sess.running = !sess.running; tick(); renderSession(); };
@@ -961,9 +1335,9 @@ function endSession(save) {
       blocks: sess.plan.blocks.map(x => ({ id: x.id, cat: D.byId[x.id].cat, mins: x.mins, score: sess.scores[x.id] == null ? null : sess.scores[x.id] }))
     });
     store.set('cad.practice', practiceLog);
-    toast('Session saved');
   }
   sess = null; show('game');
+  if (save) toast('Session saved');
 }
 
 /* ---------- simulator data ---------- */
@@ -1057,7 +1431,7 @@ function bagCheck() {
   const pick = Object.fromEntries(rows.map(c => [c.name, true]));
   const draw = b => {
     b.innerHTML = '<h3>Bag check</h3><p class="sub">Median carry from your sim sessions in the last 200 days. Indoor numbers can run a little long or short of the course, so update the ones that look right.</p><table><tr><th>Club</th><th>Bag</th><th>Sim</th><th>Shots</th><th>Update</th></tr>'
-      + rows.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + c.carry + '</td><td>' + Math.round(st[c.name].carry) + '</td><td>' + st[c.name].n + '</td><td><input type="checkbox" data-c="' + esc(c.name) + '"' + (pick[c.name] ? ' checked' : '') + ' style="width:22px;height:22px"></td></tr>').join('')
+      + rows.map(c => '<tr><td>' + esc(c.name) + '</td><td>' + c.carry + '</td><td>' + Math.round(st[c.name].carry) + '</td><td>' + st[c.name].n + '</td><td><label class="cb"><input type="checkbox" data-c="' + esc(c.name) + '"' + (pick[c.name] ? ' checked' : '') + ' aria-label="Update ' + esc(c.name) + '"></label></td></tr>').join('')
       + '</table><div style="height:16px"></div><button class="btn primary" id="upd">Update selected clubs</button><div style="height:8px"></div><button class="btn quiet" id="skip">Keep my numbers</button>';
     b.querySelectorAll('[data-c]').forEach(x => x.onchange = () => { pick[x.dataset.c] = x.checked; });
     b.querySelector('#upd').onclick = () => {
@@ -1080,7 +1454,7 @@ function simBlock() {
       const s = st[n];
       const spread = s.offSd != null ? '±' + Math.round(2 * s.offSd) : '–';
       const lean = s.offMean == null || Math.abs(s.offMean) < 2 ? 'none' : Math.round(Math.abs(s.offMean)) + (s.offMean < 0 ? ' L' : ' R');
-      return '<tr><td>' + esc(n) + '</td><td>' + s.n + '</td><td>' + Math.round(s.carry) + (s.carrySd != null ? '<small style="color:var(--muted)"> ±' + Math.round(2 * s.carrySd) + '</small>' : '') + '</td><td>' + spread + '</td><td>' + lean + '</td></tr>';
+      return '<tr><td>' + esc(n) + '</td><td>' + s.n + '</td><td>' + Math.round(s.carry) + (s.carrySd != null ? '<small class="fine"> ±' + Math.round(2 * s.carrySd) + '</small>' : '') + '</td><td>' + spread + '</td><td>' + lean + '</td></tr>';
     }).join('') + '</table>';
     const drv = st[settings.bag.find(c => /driver/i.test(c.name)) ? settings.bag.find(c => /driver/i.test(c.name)).name : 'Driver'];
     if (drv && drv.aoa != null) html += '<p>Driver attack angle ' + (drv.aoa >= 0 ? '+' : '−') + Math.abs(drv.aoa).toFixed(1) + '°, upward on ' + Math.round(drv.aoaPos * 100) + '% of swings' + (drv.smash ? '. Smash factor ' + drv.smash.toFixed(2) : '') + '.</p>';

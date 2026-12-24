@@ -101,18 +101,23 @@
         st.loggedHoles++;
         if (log[0] && (log[0].end === 'water' || log[0].end === 'ob') && par > 3) st.penTee++;
         const pin = h ? (hs.pin && course ? course.proj.xy(hs.pin[0], hs.pin[1]) : h.pin) : null;
+        /* shot strokes gained only on holes with a spot for every shot (the tee can stand in for
+           the first one). Otherwise only shots that need no next spot (out of bounds, holed, on
+           the green) get scored, and the stats lean towards those results. */
+        const tracked = log.every((s, i) => s.lat != null || (i === 0 && log.length > 1));
         const posOf = (s, i) => {
-          if (!course || !h) return null;
+          if (!course || !h || !tracked) return null;
           if (s.lat != null) return course.proj.xy(s.lat, s.lon);
           return i === 0 ? h.tee : null;
         };
         let sgThisHole = false;
         log.forEach((s, i) => {
           const P = posOf(s, i), dStart = P && pin ? E.dist(P, pin) * YD : null;
-          const cat = catOf(i, par, dStart);
+          let j = i - 1; while (j >= 0 && log[j].end === 'ob') j--; /* out of bounds replays from the same spot */
+          const cat = catOf(j < 0 ? 0 : i, par, dStart);
           if (cat === 'approach' && s.end !== 'green' && s.end !== 'holed' && s.dir) { st.app.n++; st.app[s.dir]++; }
           if (dStart == null) return;
-          const lieStart = i === 0 ? 'fairway' : LIE[log[i - 1].end === 'ob' ? (i > 1 ? log[i - 2].end : 'tee') : log[i - 1].end] || 'rough';
+          const lieStart = j < 0 ? 'fairway' : LIE[log[j].end] || 'rough';
           const eStart = E.baselineYd(dStart, lieStart, goal);
           let eEnd = null, cost = 1;
           if (s.end === 'holed') eEnd = 0;

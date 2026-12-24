@@ -33,6 +33,8 @@
   }
   const bbHit = (p, bb) => p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3];
   const bbOverlap = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+  /* bounding box grown by the 2.5 m fringe, kept on the feature after the first use */
+  const padBox = f => f.bbFringe || (f.bbFringe = [f.bb[0] - 2.5, f.bb[1] - 2.5, f.bb[2] + 2.5, f.bb[3] + 2.5]);
 
   function pip(pt, ring) {
     const x = pt[0], y = pt[1]; let c = false;
@@ -114,10 +116,11 @@
     return best;
   }
 
-  /* front and back of green along the line from the golfer to the pin */
+  /* front and back of green along the line from the golfer to the pin;
+     null on the green, where the golfer is already past the front edge */
   function frontBack(O, C, green) {
     if (!green) return null;
-    if (inFeature(O, green)) return { front: 0, back: null };
+    if (inFeature(O, green)) return null;
     const r = sub(C, O), L = len(r), ts = [];
     for (const ring of green.outer) {
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -331,7 +334,8 @@
   function expected(P, lie, ctx) {
     const d = dist(P, ctx.pin) * YD;
     let e = rawBaseline(d, lie);
-    if ((lie === 'fairway' || lie === 'rough') && ctx.green && d < 40 && featDist(P, ctx.green) < 2.5) {
+    /* the box test skips the slower edge distance for spots well clear of the green */
+    if ((lie === 'fairway' || lie === 'rough') && ctx.green && d < 40 && bbHit(P, padBox(ctx.green)) && featDist(P, ctx.green) < 2.5) {
       e = Math.min(e, interp(GREEN, d * 3) + 0.12); /* fringe: can putt */
     }
     return scaleH(e, ctx.hcp);
