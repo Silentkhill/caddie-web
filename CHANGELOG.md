@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 16 (cache caddie-v16)
+
+- Updates show up the next time you open the app with signal. Before, the app opened its saved copy first and could even save old files under a new version, so changes took several opens to appear. With weak or no signal it still opens the saved copy within 3 seconds.
+- Settings shows the app version at the bottom, so you can check you have the latest.
+
 ## Version 15 (cache caddie-v15)
 
 - Cancel round: in the Card sheet, on the home screen under Continue round, and when starting a round at another course. It asks first, then deletes the round so it does not count in your stats.

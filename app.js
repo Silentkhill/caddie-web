@@ -1151,7 +1151,8 @@ function renderSettings() {
     + tog('autoShots', 'Save shot spots automatically', 'Saves a spot when you stop for about 20 seconds away from your last one. Needs the app open.')
     + tog('keepAwake', 'Keep screen on during play', 'GPS stops when the screen locks. Uses more battery.')
     + '<div class="block" style="margin-top:var(--space-7)"><h2>Downloaded courses</h2><ul class="list">' + (courseIndex.length ? courseIndex.map((c, i) => '<li><div class="row" style="padding:var(--space-2) 0;justify-content:space-between"><span><b>' + esc(c.name) + '</b><br><small class="fine">Downloaded ' + new Date(c.fetchedAt).toLocaleDateString('en-CA') + '</small></span><button class="btn small quiet" data-rm="' + i + '">Remove</button></div></li>').join('') : '<li class="status">None yet</li>') + '</ul></div>'
-    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p>';
+    + '<p class="fine">Course data © OpenStreetMap contributors (ODbL). Weather and elevation by Open-Meteo.</p><p class="fine" id="appVer">App version: checking</p>';
+  if (window.caches) caches.keys().then(ks => { const v = ks.find(k => /^caddie-v\d+$/.test(k)); const el = $('#appVer'); if (el) el.textContent = v ? 'App version ' + v.slice(8) : 'App version: not saved for offline yet'; }).catch(() => {});
   b.querySelector('#hcp').onchange = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { settings.hcp = Math.max(-5, Math.min(40, v)); saveSettings(); planKey = ''; } };
   b.querySelectorAll('[data-b]').forEach(x => x.onchange = () => {
     const c = settings.bag[+x.dataset.b], f = x.dataset.f;
@@ -1530,4 +1531,16 @@ function bindSimBlock(b) {
 
 /* ---------- boot ---------- */
 renderHome();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadWorker = !!navigator.serviceWorker.controller;
+  let updated = false;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  /* a new version took over: reload when the golfer comes back to the app, but only off the course screens */
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) updated = true; });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+    const onHome = ['home', 'settings'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('on'); });
+    if (updated && onHome && !$('#sheet').classList.contains('on')) location.reload();
+  });
+}
