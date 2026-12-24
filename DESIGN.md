@@ -6,6 +6,10 @@ Revised 24 December 2026 after review round 1 (shots/REVIEW-1.md). Rules changed
 
 Revised again 24 December 2026 after review round 2 (shots/REVIEW-2.md). Rules changed by that review are marked "V2" with the item number, for example "V2-1".
 
+Revised a third time 24 December 2026 after review round 3 (shots/REVIEW-3.md). Rules changed by that review are marked "V3" with the item number.
+
+**Target phone (V3).** cAddIe is built for an iPhone 15 Pro size phone (393 by 852 points). The iPhone SE is not supported. The SE limits that remain below (320 px widths, "56 at 340 px wide or less", character counts for the advice column) are kept as safe margins for short strings, not as requirements; never trade iPhone layout for an SE fix.
+
 This file is the source of truth for how cAddIe looks. ui-engineer maps it to CSS; nothing here is code. Where a rule fixes an issue in shots/REPORT.md, the issue number is given as "fixes R2" (REPORT.md issue 2).
 
 **Token names.** Every token below is written without its CSS prefix, the same way REPORT.md does it. Each one becomes a custom property of the same name in the one `:root` block in index.html, with the dark values in the `prefers-color-scheme: dark` block. Example: the token `surface` is the custom property surface, read with `var()`. Map tokens are used by drawMap in app.js the same way.
@@ -257,6 +261,7 @@ Solid surface, radius-0, a 1 px line along the top edge, 12 px top padding, 16 p
 - **Course sheets** (caddie detail, shot log, score, scorecard) use the lighter scrim of 25% so the map stays readable, and their top edge never rises above the header bottom + 96 px, so a strip of the hole stays in view as context.
 - **Caddie detail** opens at most to half the screen height, and computeViewBox refits the visible strip above it so the aim point and oval the text refers to stay in view (fixes R13). Its section labels (Distance, Aim, Why) are fs-small 600 muted, its text fs-body ink.
 - **Why wording (V2-3).** Say what the aim gains in shots a golfer can picture, not decimals of strokes. First the oval: "The yellow oval holds about 9 of your 10 shots from here." Then the gain against aiming at the flag, as "about 1 shot in N", where N is 1 divided by the difference in average strokes, rounded: 2.94 against 2.99 is "Aiming here saves about 1 shot in 20 over aiming at the flag." Under a 0.02 difference: "Aiming here and at the flag score about the same; this aim keeps more balls on the green." Then where the shots finish, in tens: "About 8 in 10 finish on the green. No sand or water in range." A hazard at 0% is "no sand in range", never "sand 0%". No numbers with two decimals anywhere in the sheet. Round 2 still read "averages 2.94 strokes to hole out. Aiming at the flag averages 2.99. Green 81%, sand 0%, water or out 0%."
+- **Tee-shot wording (V3-1).** The Why rule above covers every number in the sheet, tee shots included. Plan: "Leaves about 152 yd in." then the gain of the chosen club over the next best one, worded like Why: "Driver saves about 1 shot in 25 over 3 wood." Under a 0.02 difference: "Driver and 3 wood score about the same from here." Club by club table: rows sorted best first; the last column is headed "Vs best" (not "Avg") and reads "Best" in the first row, "Same" when a club is less than 0.02 behind, otherwise "+1 in N" with N worked out as in Why. One line under the table at fs-small muted: "+1 in 20 means about one extra shot every 20 times you play that club from here." Fairway and Trouble stay as whole percentages. After round 2 the Plan still read "Averages" a number of strokes to two decimals, and the table had an Avg column to two decimals (the tee-shot branch of the caddie detail in app.js).
 - **Distance wording (V1-1).** "Off" only ever means the setting is off. Missing data is named as missing, once, in one short sentence, never as "off" and never as "+0". With plays-like on: list the adjustments that had data, then name what is missing. "158 to your aim point. Plays 163: wind +4 (18 km/h, into you), temperature +1 (12°C). No elevation data." With no data at all: "158 to your aim point. No weather or elevation data yet, so no plays-like change." With the setting off: "158 to your aim point. Plays-like yardage is off in Settings."
 - Table headers on course sheets use fs-small 600 muted (7:1 or better), not 12 px.
 - Off-course sheets use the full scrim and may rise to 88% of the screen.
@@ -364,7 +369,7 @@ Do:
 - Use the course's own language: tee sign, yardage book, scorecard, marker colours.
 - Use one yellow, for actions and aim only.
 - Use sentence case, Canadian spelling and "yd" in every string.
-- Test every screen on SE width (320 px) as well as iPhone.
+- Test every screen at iPhone 15 Pro size (393 px wide), light and dark. SE width is not required (V3).
 
 Don't:
 - Don't lay text on a gradient or straight on the map. Text sits on a solid fill or on overlay.
@@ -424,6 +429,11 @@ Don't:
 | V2-3 Why text in decimals | Sheets, "Why wording"; do and don't |
 | V2-4 two filled buttons on the session screen | Off-course screens, "Practice session buttons" |
 | V2-5 target leg label on the aim line | Map layer table, target point row |
+
+| REVIEW-3.md item | Changed rule |
+|:-|:-|
+| V3 target phone | Target phone note at the top; do list (test at iPhone 15 Pro size) |
+| V3-1 tee-shot sheet in decimals | Sheets, "Tee-shot wording" |
 
 New findings while writing this file, not in REPORT.md:
 - The old danger `#C8432B` was 4.40:1 on paper, below the 4.5:1 floor. The new danger passes at 6.0:1.
