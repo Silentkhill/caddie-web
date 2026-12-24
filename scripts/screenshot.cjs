@@ -7,6 +7,7 @@ const { webkit, chromium, devices } = require('playwright');
 const E = require('../engine.js');
 
 const root = path.join(__dirname, '..');
+const PORT = +process.env.PORT || 4173; /* set PORT to run two copies at once */
 const out = path.join(root, 'shots');
 fs.mkdirSync(out, { recursive: true });
 const course = JSON.parse(fs.readFileSync(path.join(root, 'fixtures', 'course.json'), 'utf8'));
@@ -17,7 +18,7 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.webmanifest': 
 const server = http.createServer((req, res) => {
   const f = path.join(root, decodeURIComponent(req.url.split('?')[0]) === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
   fs.readFile(f, (err, data) => { if (err) { res.writeHead(404); res.end(); return; } res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); res.end(data); });
-}).listen(4173);
+}).listen(PORT);
 
 const seed = { 'cad.course.fx': JSON.stringify(course), 'cad.courseIndex': JSON.stringify([{ id: 'fx', name: course.name, holes: prepared.holes.length, fetchedAt: Date.now() }]) };
 const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']], ['se', devices['iPhone SE']]];
@@ -34,7 +35,7 @@ const phones = [['iphone', devices['iPhone 15 Pro'] || devices['iPhone 14']], ['
       await ctx.addInitScript(s => { for (const k in s) localStorage.setItem(k, s[k]); }, seed);
       const page = await ctx.newPage();
       page.on('pageerror', e => console.error('Page error:', e.message));
-      await page.goto('http://localhost:4173/');
+      await page.goto('http://localhost:' + PORT + '/');
       await page.evaluate(() => document.fonts.ready);
       const shot = async name => { await page.waitForTimeout(700); await page.screenshot({ path: path.join(out, `${tag}-${scheme}-${name}.png`) }); };
       await shot('01-home');
