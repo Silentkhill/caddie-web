@@ -104,6 +104,39 @@ test('strokes gained with GPS spots: out of bounds costs two strokes and replays
   near(an.cats.approach.sg, (second + E.baselineYd(d2, 'fairway', goal) - E.puttBaseline(15, goal) - 1) * 18, 1e-9);
 });
 
+/* Without spots only the tee is known. Shots that end out of bounds, holed or on
+   the green need no next spot, so they were scored while every fairway or rough
+   result was skipped. Ten out of bounds tee shots then read as about 18 strokes
+   lost off the tee per round. */
+test('strokes gained without GPS spots falls back to estimates instead of scoring only the bad shots', () => {
+  const goal = 5;
+  const mk = () => ({ courseId: 'fx', holes: {
+    0: { shots: shots([['ob', 'R'], ['fairway'], ['green']]), putt: { ft: 15, n: 2 } },
+    1: { shots: shots([['fairway'], ['fairway'], ['green']]), putt: { ft: 8, n: 2 } },
+    2: { shots: shots([['green']]), putt: { ft: 20, n: 2 } }
+  } });
+  const rounds = Array.from({ length: 10 }, mk);
+  rounds.forEach(r => Object.keys(r.holes).forEach(k => { r.holes[k].score = A.deriveScore(r.holes[k], course.holes[+k].par); }));
+  const an = A.analyze(rounds, getCourse, goal, 10);
+  assert.equal(an.cats.tee.source, 'estimated');
+  assert.equal(an.cats.approach.source, 'estimated');
+  assert.ok(an.cats.tee.sg > -3, 'one penalty in three tee shots is not 18 strokes a round, got ' + an.cats.tee.sg);
+  assert.equal(an.cats.putt.source, 'measured', 'putting still uses the putt lengths');
+});
+
+test('strokes gained skips a hole whose spots have a gap, but uses the tee for the first shot', () => {
+  const goal = 5, h = course.holes[0];
+  const P2 = E.pointAt(h.line, 230).p;
+  const full = { shots: [{ lat: null, lon: null, end: 'fairway' }, spot(P2, 'green')], putt: { ft: 15, n: 2 } };
+  const gap = { shots: [{ lat: null, lon: null, end: 'ob' }, { lat: null, lon: null, end: 'fairway' }, spot(P2, 'green')], putt: { ft: 15, n: 2 } };
+  const rounds = Array.from({ length: 10 }, () => ({ courseId: 'fx', holes: { 0: JSON.parse(JSON.stringify(full)), 1: JSON.parse(JSON.stringify(gap)) } }));
+  rounds.forEach(r => { r.holes[0].score = A.deriveScore(r.holes[0], 4); r.holes[1].score = A.deriveScore(r.holes[1], 5); });
+  const an = A.analyze(rounds, getCourse, goal, 10);
+  const d1 = E.dist(h.tee, h.pin) * YD, d2 = E.dist(P2, h.pin) * YD;
+  assert.equal(an.cats.tee.n, 10, 'only the hole with every spot counts');
+  near(an.cats.tee.sg, (E.baselineYd(d1, 'fairway', goal) - E.baselineYd(d2, 'fairway', goal) - 1) * 18, 1e-9);
+});
+
 test('putting strokes gained needs no GPS spots', () => {
   const goal = 5;
   const rounds = Array.from({ length: 12 }, () => ({ courseId: 'fx', holes: { 2: { shots: shots([['green']]), putt: { ft: 8, n: 1 } } } }));

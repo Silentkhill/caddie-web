@@ -101,8 +101,12 @@
         st.loggedHoles++;
         if (log[0] && (log[0].end === 'water' || log[0].end === 'ob') && par > 3) st.penTee++;
         const pin = h ? (hs.pin && course ? course.proj.xy(hs.pin[0], hs.pin[1]) : h.pin) : null;
+        /* shot strokes gained only on holes with a spot for every shot (the tee can stand in for
+           the first one). Otherwise only shots that need no next spot (out of bounds, holed, on
+           the green) get scored, and the stats lean towards those results. */
+        const tracked = log.every((s, i) => s.lat != null || (i === 0 && log.length > 1));
         const posOf = (s, i) => {
-          if (!course || !h) return null;
+          if (!course || !h || !tracked) return null;
           if (s.lat != null) return course.proj.xy(s.lat, s.lon);
           return i === 0 ? h.tee : null;
         };
