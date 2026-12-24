@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 14 (cache caddie-v14)
+
+- Wind yardages now follow TrackMan's measured numbers in place of a straight-line rule. A headwind costs more as it gets stronger, and a tailwind's help levels off. Example on a 150 yd shot: 11 km/h behind takes about 6 yd off, 11 km/h into you adds about 8 yd, 40 km/h into you adds about 41 yd.
+
 ## Version 13 (cache caddie-v13)
 
 - The caddie panel shows the wind under the GPS reading, for example "Wind 22 km/h left to right", with an arrow where up points at your target. Under 5 km/h it says "Wind calm".

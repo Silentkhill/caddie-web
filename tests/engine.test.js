@@ -216,10 +216,34 @@ test('plays-like: headwind plays longer, tailwind plays shorter', () => {
   const tail = E.playsLike(150, 0, env(180));    /* shot north, wind from the south */
   assert.ok(head.head > 0 && head.wind > 0 && head.plays > 150, 'headwind adds yards');
   assert.ok(tail.head < 0 && tail.wind < 0 && tail.plays < 150, 'tailwind takes yards off');
-  near(head.wind, 150 * 0.006 * 20, 1e-9);
-  near(tail.wind, -150 * 0.003 * 20, 1e-9);
   assert.ok(Math.abs(head.wind) > Math.abs(tail.wind), 'headwind hurts more than tailwind helps');
   near(head.drift, 0, 1e-9); near(tail.drift, 0, 1e-9);
+});
+
+/* TrackMan University, wind impact on a 140 yd shot (carry change in yards), as reproduced by GolfLink:
+   https://www.golflink.com/instruction/prepare-for-wind */
+const TRACKMAN_140 = [[5, -5.4, 4.4], [10, -11.9, 7.7], [15, -19.6, 10.1], [20, -28.4, 11.7], [25, -38.4, 12.5]];
+test('plays-like: straight head and tail winds match the TrackMan 140 yd table within 1.5 yd', () => {
+  for (const [mph, lost, gained] of TRACKMAN_140) {
+    const kmh = mph * 1.609;
+    const head = E.playsLike(140, 0, { wind: { kmh, dir: 0 } }), tail = E.playsLike(140, 0, { wind: { kmh, dir: 180 } });
+    near(head.wind, -lost, 1.5, mph + ' mph headwind:');
+    near(tail.wind, -gained, 1.5, mph + ' mph tailwind:');
+  }
+});
+
+test('plays-like: a stronger tailwind never takes fewer yards off', () => {
+  let last = 0;
+  for (let kmh = 0; kmh <= 70; kmh += 2) {
+    const off = -E.playsLike(150, 0, { wind: { kmh, dir: 180 } }).wind;
+    assert.ok(off >= last - 1e-9, kmh + ' km/h took ' + off + ' after ' + last);
+    last = off;
+  }
+});
+
+test('plays-like: 11 km/h on a 150 yd shot is about 6 yd behind and 8 yd into', () => {
+  near(-E.playsLike(150, 0, { wind: { kmh: 11, dir: 180 } }).wind, 6, 0.6);
+  near(E.playsLike(150, 0, { wind: { kmh: 11, dir: 0 } }).wind, 8.2, 0.6);
 });
 
 test('plays-like: wind sign follows the shot direction across north', () => {
@@ -252,8 +276,9 @@ test('plays-like headwind makes the caddie take more club', () => {
   const h = course.holes[2], ctx = E.holeContext(course, h, null, 8);
   const brg = E.bearing(h.tee, h.pin);
   const calm = E.plan(h.tee, ctx, h, BAG, 8, null, null);
-  const into = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 25, dir: brg } }, null);
-  const down = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 25, dir: (brg + 180) % 360 } }, null);
+  /* 35 km/h so the downwind yardage is well clear of the halfway point between two clubs */
+  const into = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 35, dir: brg } }, null);
+  const down = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 35, dir: (brg + 180) % 360 } }, null);
   const carry = r => r.club.carry;
   assert.ok(carry(into) > carry(calm), 'into the wind: ' + into.club.name + ' vs ' + calm.club.name);
   assert.ok(carry(down) < carry(calm), 'downwind: ' + down.club.name + ' vs ' + calm.club.name);

@@ -387,7 +387,20 @@
     return { e: 1 + sum / N, pWet: wet / N, pSand: sandy / N, pGreen: onGreen / N, pFair: fair / N };
   }
 
-  /* plays-like: wind, temperature and elevation (rules of thumb) */
+  /* Share of the yardage a straight head or tail wind adds (+) or takes off (-), by the wind
+     along the shot in km/h (positive is behind the golfer). Curves fitted to TrackMan University's
+     wind table for a 140 yd shot, as reproduced by GolfLink
+     (https://www.golflink.com/instruction/prepare-for-wind): 10 mph into costs 11.9 yd, 10 mph behind
+     adds 7.7 yd, 25 mph into costs 38.4 yd, 25 mph behind adds 12.5 yd. Headwind losses grow faster
+     than the wind; tailwind gains level off, so the tailwind curve is held at its peak past 42 km/h. */
+  function windFrac(along) {
+    const v = Math.min(Math.abs(along), 70);
+    if (along < 0) return 0.004268 * v + 0.0000634 * v * v;
+    const t = Math.min(v, 42.4);
+    return -(0.004204 * t - 0.0000496 * t * t);
+  }
+
+  /* plays-like: wind (fitted to TrackMan data, above), temperature and elevation (rules of thumb) */
   function playsLike(rawYd, shotBearing, env) {
     const out = { raw: rawYd, wind: 0, temp: 0, elev: 0, drift: 0, plays: rawYd, head: 0, cross: 0 };
     if (!env) return out;
@@ -396,7 +409,7 @@
       const diff = (toward - shotBearing) * Math.PI / 180;
       const along = Math.cos(diff) * env.wind.kmh, cross = Math.sin(diff) * env.wind.kmh;
       out.head = -along; out.cross = cross;
-      out.wind = rawYd * (along >= 0 ? -0.003 * along : -0.006 * along);
+      out.wind = rawYd * windFrac(along);
       out.drift = cross * 0.0035 * rawYd;
     }
     if (env.tempC != null) out.temp = rawYd * (21 - env.tempC) * 0.0015;
