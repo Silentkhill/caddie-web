@@ -1,0 +1,266 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { E, BAG, loadFixture, circle, box, build } = require('./kit.js');
+
+const YD = E.YD;
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, (msg || '') + ' expected ' + b + ' within ' + tol + ', got ' + a);
+
+test('fixture course loads with three holes, pars and lengths', () => {
+  const { course } = loadFixture();
+  assert.equal(course.holes.length, 3);
+  assert.deepEqual(course.holes.map(h => h.n), [1, 2, 3]);
+  assert.deepEqual(course.holes.map(h => h.par), [4, 5, 3]);
+  assert.deepEqual(course.holes.map(h => Math.round(h.length * YD)), [406, 499, 167]);
+  course.holes.forEach(h => {
+    assert.ok(h.green, 'hole ' + h.n + ' has a green');
+    assert.ok(E.inFeature(h.pin, h.green), 'hole ' + h.n + ' pin sits on its green');
+    assert.ok(h.teeBoxes.length >= 1, 'hole ' + h.n + ' has a tee box');
+  });
+});
+
+test('hole lines run from the tee to the green', () => {
+  const { course } = loadFixture();
+  course.holes.forEach(h => {
+    assert.ok(h.teeBoxes.some(t => E.featDist(h.tee, t) < 5), 'hole ' + h.n + ' starts at its tee');
+    assert.ok(E.featDist(h.line[h.line.length - 1], h.green) < 1, 'hole ' + h.n + ' ends on its green');
+    assert.ok(E.dist(h.tee, h.pin) > E.dist(h.line[h.line.length - 1], h.pin), 'hole ' + h.n + ' tee is the far end');
+  });
+});
+
+test('hole lines drawn from green to tee are turned around', () => {
+  const { rec, course } = loadFixture();
+  const flipped = JSON.parse(JSON.stringify(rec));
+  flipped.features.filter(f => f.t === 'hole').forEach(f => f.line.reverse());
+  const c2 = E.prepareCourse(flipped);
+  assert.equal(c2.holes.length, course.holes.length);
+  c2.holes.forEach((h, i) => {
+    const o = course.holes[i];
+    near(E.dist(h.tee, o.tee), 0, 1e-6, 'hole ' + h.n + ' tee');
+    near(h.length, o.length, 1e-6, 'hole ' + h.n + ' length');
+    assert.equal(h.green.id, o.green.id, 'hole ' + h.n + ' keeps its own green');
+    assert.equal(h.par, o.par);
+  });
+});
+
+test('a reversed single hole on a made-up course keeps its tee and green', () => {
+  const shapes = line => [
+    { t: 'hole', line, tags: { ref: '7', par: '4' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'green', ring: circle(40, 330, 14) }
+  ];
+  const fwd = build(shapes([[0, 0], [0, 220], [40, 330]])).holes[0];
+  const rev = build(shapes([[40, 330], [0, 220], [0, 0]])).holes[0];
+  assert.deepEqual(rev.tee.map(Math.round), [0, 0]);
+  assert.deepEqual(rev.line.map(p => p.map(Math.round)), fwd.line.map(p => p.map(Math.round)));
+  assert.ok(rev.green, 'green found'); assert.equal(rev.green.t, 'green');
+  near(E.bearing(rev.tee, rev.line[1]), 0, 0.01, 'first leg heads north');
+});
+
+test('front, centre and back of a round green from straight in front', () => {
+  const g = build([
+    { t: 'hole', line: [[0, 0], [0, 100]], tags: { ref: '1', par: '3' } },
+    { t: 'green', ring: circle(0, 100, 15) }
+  ]).holes[0];
+  const fb = E.frontBack([0, 0], g.greenCentre, g.green);
+  near(fb.front, 85, 0.01, 'front');
+  near(fb.back, 115, 0.01, 'back');
+  near(E.dist([0, 0], g.greenCentre), 100, 0.5, 'centre');
+});
+
+test('front is short of the centre and back is past it on every fixture hole', () => {
+  const { course } = loadFixture();
+  course.holes.forEach(h => {
+    const fb = E.frontBack(h.tee, h.greenCentre, h.green);
+    const c = E.dist(h.tee, h.greenCentre);
+    assert.ok(fb, 'hole ' + h.n + ' has front and back');
+    assert.ok(fb.front < c && c < fb.back, 'hole ' + h.n + ' front < centre < back');
+    const depth = (fb.back - fb.front) * YD;
+    assert.ok(depth > 20 && depth < 45, 'hole ' + h.n + ' green depth ' + depth.toFixed(1) + ' yd is plausible');
+  });
+});
+
+test('front and back are measured along the line to the green, also from off to the side', () => {
+  const g = build([
+    { t: 'hole', line: [[0, 0], [0, 100]], tags: { ref: '1', par: '3' } },
+    { t: 'green', ring: circle(0, 100, 15) }
+  ]).holes[0];
+  const O = [60, 20];
+  const fb = E.frontBack(O, g.greenCentre, g.green);
+  const c = E.dist(O, g.greenCentre);
+  near(fb.front, c - 15, 0.3, 'front');
+  near(fb.back, c + 15, 0.3, 'back');
+});
+
+test('no green mapped gives no front or back', () => {
+  assert.equal(E.frontBack([0, 0], [0, 100], null), null);
+});
+
+/* a par 3 with the pin tucked 9 m from the centre, towards water that starts just off the green */
+function tuckedPar3(side) {
+  const s = side === 'right' ? 1 : -1;
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 140]], tags: { ref: '1', par: '3' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'green', ring: circle(0, 140, 15) },
+    { t: 'pin', pt: [9 * s, 140] },
+    { t: 'water', ring: s > 0 ? box(17, 100, 60, 180) : box(-60, 100, -17, 180) }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  return E.plan([0, 0], ctx, h, BAG, 8, null, null);
+}
+
+test('aim moves left of a pin tucked next to water on the right', () => {
+  const r = tuckedPar3('right');
+  assert.equal(r.kind, 'approach');
+  assert.ok(r.best.la < 0, 'aim is left of the flag, got ' + r.best.la);
+  assert.ok(r.best.pWet < r.flag.pWet, 'fewer balls wet than aiming at the flag');
+  assert.ok(r.best.e < r.flag.e, 'scores better than aiming at the flag');
+});
+
+test('aim moves right of a pin tucked next to water on the left', () => {
+  const r = tuckedPar3('left');
+  assert.equal(r.kind, 'approach');
+  assert.ok(r.best.la > 0, 'aim is right of the flag, got ' + r.best.la);
+  assert.ok(r.best.pWet < r.flag.pWet);
+  assert.ok(r.best.e < r.flag.e);
+});
+
+test('fixture hole 1: approach aims away from the pond right of the green', () => {
+  const { course } = loadFixture();
+  const h = course.holes[0], ctx = E.holeContext(course, h, null, 8);
+  const O = E.pointAt(h.line, 220).p;
+  const r = E.plan(O, ctx, h, BAG, 8, null, null);
+  assert.equal(r.kind, 'approach');
+  const d = E.unit(E.sub(h.pin, O)), right = E.right(d);
+  const pond = E.centroid(ctx.water[0].outer[0]);
+  assert.ok(E.dot(E.sub(pond, h.pin), right) > 0, 'pond is right of the line to the pin');
+  assert.ok(r.best.la < 0, 'aim is left of the flag, got ' + r.best.la);
+  assert.ok(r.best.pWet <= r.flag.pWet);
+});
+
+test('fixture hole 3: tee shot over the pond never aims short of the flag', () => {
+  const { course } = loadFixture();
+  const h = course.holes[2], ctx = E.holeContext(course, h, null, 8);
+  const r = E.plan(h.tee, ctx, h, BAG, 8, null, null);
+  assert.equal(r.kind, 'approach');
+  assert.equal(r.onTee, true);
+  assert.ok(r.best.al >= 0, 'aim is not short of the flag, got ' + r.best.al);
+  assert.ok(['7 iron', '8 iron', '9 iron'].includes(r.club.name), 'club for 167 yd, got ' + r.club.name);
+});
+
+/* straight 437 yd par 4; optional water both sides from 222 to 290 m leaving a 14 m gap */
+function teePlan(narrow) {
+  const shapes = [
+    { t: 'hole', line: [[0, 0], [0, 400]], tags: { ref: '1', par: '4' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'fairway', ring: box(-20, 120, 20, 380) },
+    { t: 'green', ring: circle(0, 400, 15) }
+  ];
+  if (narrow) shapes.push({ t: 'water', ring: box(-80, 222, -7, 290) }, { t: 'water', ring: box(7, 222, 80, 290) });
+  const c = build(shapes);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  return E.plan(h.tee, ctx, h, BAG, 8, null, null);
+}
+
+test('tee club: driver on an open hole', () => {
+  const r = teePlan(false);
+  assert.equal(r.kind, 'positional');
+  assert.equal(r.onTee, true);
+  assert.equal(r.club.name, 'Driver');
+  assert.equal(r.best.pWet, 0);
+});
+
+test('tee club: lays back short of a landing zone that narrows between water', () => {
+  const r = teePlan(true);
+  assert.equal(r.kind, 'positional');
+  assert.notEqual(r.club.name, 'Driver');
+  assert.notEqual(r.club.name, '3 wood');
+  const drv = r.byClub.find(c => c.club.name === 'Driver');
+  assert.ok(drv.pWet > 0.3, 'driver finds the water often, got ' + drv.pWet);
+  assert.ok(r.best.pWet < 0.05, 'chosen club stays dry, got ' + r.best.pWet);
+  assert.ok(r.best.e < drv.e);
+});
+
+test('driver is only offered from the tee', () => {
+  const { course } = loadFixture();
+  const h = course.holes[1], ctx = E.holeContext(course, h, null, 8);
+  const r = E.plan(E.pointAt(h.line, 140).p, ctx, h, BAG, 8, null, null);
+  assert.equal(r.onTee, false);
+  assert.notEqual(r.club.name, 'Driver');
+  (r.byClub || []).forEach(c => assert.notEqual(c.club.name, 'Driver'));
+});
+
+test('on the green the caddie says putt', () => {
+  const { course } = loadFixture();
+  const h = course.holes[2], ctx = E.holeContext(course, h, null, 8);
+  const O = E.add(h.pin, [3, 0]);
+  const r = E.plan(O, ctx, h, BAG, 8, null, null);
+  assert.equal(r.kind, 'putt');
+  near(r.dPin, 3 * YD, 1e-9);
+});
+
+test('plays-like: headwind plays longer, tailwind plays shorter', () => {
+  const env = dir => ({ wind: { kmh: 20, dir } });
+  const head = E.playsLike(150, 0, env(0));      /* shot north, wind from the north */
+  const tail = E.playsLike(150, 0, env(180));    /* shot north, wind from the south */
+  assert.ok(head.head > 0 && head.wind > 0 && head.plays > 150, 'headwind adds yards');
+  assert.ok(tail.head < 0 && tail.wind < 0 && tail.plays < 150, 'tailwind takes yards off');
+  near(head.wind, 150 * 0.006 * 20, 1e-9);
+  near(tail.wind, -150 * 0.003 * 20, 1e-9);
+  assert.ok(Math.abs(head.wind) > Math.abs(tail.wind), 'headwind hurts more than tailwind helps');
+  near(head.drift, 0, 1e-9); near(tail.drift, 0, 1e-9);
+});
+
+test('plays-like: wind sign follows the shot direction across north', () => {
+  const a = E.playsLike(150, 350, { wind: { kmh: 15, dir: 10 } });  /* 20 degrees off a headwind */
+  assert.ok(a.head > 0 && a.plays > 150);
+  const b = E.playsLike(150, 10, { wind: { kmh: 15, dir: 190 } });  /* straight downwind */
+  assert.ok(b.head < 0 && b.plays < 150);
+  near(b.head, -15, 1e-9);
+});
+
+test('plays-like: crosswind from the left drifts the ball right', () => {
+  const fromWest = E.playsLike(150, 0, { wind: { kmh: 20, dir: 270 } });
+  assert.ok(fromWest.drift > 0, 'drift right');
+  near(fromWest.plays, 150, 1e-6, 'pure crosswind does not change the yardage');
+  const fromEast = E.playsLike(150, 0, { wind: { kmh: 20, dir: 90 } });
+  assert.ok(fromEast.drift < 0, 'drift left');
+});
+
+test('plays-like: cold and uphill play longer, warm and downhill shorter', () => {
+  assert.ok(E.playsLike(150, 0, { tempC: 5 }).plays > 150);
+  assert.ok(E.playsLike(150, 0, { tempC: 30 }).plays < 150);
+  near(E.playsLike(150, 0, { tempC: 21 }).plays, 150, 1e-9);
+  near(E.playsLike(150, 0, { elevO: 100, elevT: 110 }).elev, 10 * YD, 1e-9);
+  assert.ok(E.playsLike(150, 0, { elevO: 110, elevT: 100 }).plays < 150);
+  near(E.playsLike(150, 0, null).plays, 150, 0);
+});
+
+test('plays-like headwind makes the caddie take more club', () => {
+  const { course } = loadFixture();
+  const h = course.holes[2], ctx = E.holeContext(course, h, null, 8);
+  const brg = E.bearing(h.tee, h.pin);
+  const calm = E.plan(h.tee, ctx, h, BAG, 8, null, null);
+  const into = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 25, dir: brg } }, null);
+  const down = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 25, dir: (brg + 180) % 360 } }, null);
+  const carry = r => r.club.carry;
+  assert.ok(carry(into) > carry(calm), 'into the wind: ' + into.club.name + ' vs ' + calm.club.name);
+  assert.ok(carry(down) < carry(calm), 'downwind: ' + down.club.name + ' vs ' + calm.club.name);
+});
+
+test('clubFor picks the nearest carry and flags soft shots under the shortest club', () => {
+  assert.equal(E.clubFor(166, BAG, false, false).club.name, '7 iron');
+  assert.equal(E.clubFor(250, BAG, false, false).club.name, '3 wood', 'no driver off the deck');
+  assert.equal(E.clubFor(250, BAG, false, true).club.name, 'Driver');
+  const soft = E.clubFor(60, BAG, false, false);
+  assert.equal(soft.club.name, '60°'); assert.equal(soft.partial, true);
+});
+
+test('expected strokes rise with distance and with worse lies', () => {
+  assert.ok(E.baselineYd(150, 'fairway', 8) < E.baselineYd(200, 'fairway', 8));
+  assert.ok(E.baselineYd(150, 'fairway', 8) < E.baselineYd(150, 'rough', 8));
+  assert.ok(E.baselineYd(150, 'rough', 8) < E.baselineYd(150, 'woods', 8));
+  assert.ok(E.baselineYd(150, 'fairway', 5) < E.baselineYd(150, 'fairway', 15));
+  assert.equal(E.puttBaseline(0.3, 8), 0);
+  assert.ok(E.puttBaseline(3, 8) < E.puttBaseline(30, 8));
+});
