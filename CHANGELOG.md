@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 17 (cache caddie-v17)
+
+- Club by club table: a club that costs three quarters of a shot or more now shows "+1 shot" or "+1.5 shots". Before, anything that bad showed "+1 in 2", which hid how much worse it was.
+- The Trouble column is now Penalty (water or out of bounds), and a line under the table explains every column.
+
 ## Version 16 (cache caddie-v16)
 
 - Updates show up the next time you open the app with signal. Before, the app opened its saved copy first and could even save old files under a new version, so changes took several opens to appear. With weak or no signal it still opens the saved copy within 3 seconds.
