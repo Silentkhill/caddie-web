@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 15 (cache caddie-v15)
+
+- Cancel round: in the Card sheet, on the home screen under Continue round, and when starting a round at another course. It asks first, then deletes the round so it does not count in your stats.
+- Counts read "1 hole" in place of "1 holes".
+
 ## Version 14 (cache caddie-v14)
 
 - Wind yardages now follow TrackMan's measured numbers in place of a straight-line rule. A headwind costs more as it gets stronger, and a tailwind's help levels off. Example on a 150 yd shot: 11 km/h behind takes about 6 yd off, 11 km/h into you adds about 8 yd, 40 km/h into you adds about 41 yd.
