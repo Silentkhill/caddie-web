@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 13 (cache caddie-v13)
+
+- The caddie panel shows the wind under the GPS reading, for example "Wind 22 km/h left to right", with an arrow where up points at your target. Under 5 km/h it says "Wind calm".
+
 ## Version 12 (cache caddie-v12)
 
 - The yellow oval now sits where your shots land, after wind and your usual lean move them. Before, it sat on the aim point, so in a crosswind it looked like the caddie was aiming away from the green. A short arrow runs from the aim point to the oval.
