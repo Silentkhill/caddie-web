@@ -88,7 +88,7 @@ test('strokes gained with GPS spots matches the expected-strokes tables shot by 
   near(tee + app + putt, E.baselineYd(d1, 'fairway', goal) - 4, 1e-9);
 });
 
-test('strokes gained with GPS spots: out of bounds costs two strokes and replays from the same spot', () => {
+test('strokes gained with GPS spots: out of bounds costs two strokes and the re-tee is still a tee shot', () => {
   const goal = 5, h = course.holes[0];
   const P2 = E.pointAt(h.line, 230).p;
   const mk = () => ({ courseId: 'fx', holes: { 0: { shots: [spot(h.tee, 'ob'), spot(h.tee, 'fairway'), spot(P2, 'green')], putt: { ft: 15, n: 2 } } } });
@@ -96,12 +96,27 @@ test('strokes gained with GPS spots: out of bounds costs two strokes and replays
   rounds.forEach(r => { r.holes[0].score = A.deriveScore(r.holes[0], h.par); });
   const an = A.analyze(rounds, getCourse, goal, 10);
   const d1 = E.dist(h.tee, h.pin) * YD, d2 = E.dist(P2, h.pin) * YD;
-  const second = E.baselineYd(d1, 'fairway', goal) - E.baselineYd(d2, 'fairway', goal) - 1;
+  const reTee = E.baselineYd(d1, 'fairway', goal) - E.baselineYd(d2, 'fairway', goal) - 1;
+  const app = E.baselineYd(d2, 'fairway', goal) - E.puttBaseline(15, goal) - 1;
   assert.equal(an.cats.tee.source, 'measured');
-  assert.equal(an.cats.tee.n, 10, 'only the first tee shot is a tee shot');
-  near(an.cats.tee.sg, -2 * 18, 1e-9);
-  /* the re-tee is the second shot, so on a par 4 it counts as the approach */
-  near(an.cats.approach.sg, (second + E.baselineYd(d2, 'fairway', goal) - E.puttBaseline(15, goal) - 1) * 18, 1e-9);
+  assert.equal(an.cats.tee.n, 20, 'both balls off the tee are tee shots');
+  near(an.cats.tee.sg, (-2 + reTee) * 18, 1e-9);
+  assert.equal(an.cats.approach.n, 10);
+  near(an.cats.approach.sg, app * 18, 1e-9);
+});
+
+test('strokes gained: after two balls out of bounds the third is still played from the tee', () => {
+  const goal = 5, h = course.holes[0];
+  const P2 = E.pointAt(h.line, 230).p;
+  const mk = () => ({ courseId: 'fx', holes: { 0: { shots: [spot(h.tee, 'ob'), spot(h.tee, 'ob'), spot(h.tee, 'fairway'), spot(P2, 'green')], putt: { ft: 15, n: 2 } } } });
+  const rounds = Array.from({ length: 10 }, mk);
+  rounds.forEach(r => { r.holes[0].score = A.deriveScore(r.holes[0], h.par); });
+  const an = A.analyze(rounds, getCourse, goal, 10);
+  const d1 = E.dist(h.tee, h.pin) * YD, d2 = E.dist(P2, h.pin) * YD;
+  const third = E.baselineYd(d1, 'fairway', goal) - E.baselineYd(d2, 'fairway', goal) - 1;
+  assert.equal(an.cats.tee.n, 30);
+  near(an.cats.tee.sg, (-4 + third) * 18, 1e-9, 'third ball from a tee lie');
+  assert.equal(rounds[0].holes[0].score.strokes, 8, 'four swings, two penalties, two putts');
 });
 
 /* Without spots only the tee is known. Shots that end out of bounds, holed or on

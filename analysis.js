@@ -113,10 +113,11 @@
         let sgThisHole = false;
         log.forEach((s, i) => {
           const P = posOf(s, i), dStart = P && pin ? E.dist(P, pin) * YD : null;
-          const cat = catOf(i, par, dStart);
+          let j = i - 1; while (j >= 0 && log[j].end === 'ob') j--; /* out of bounds replays from the same spot */
+          const cat = catOf(j < 0 ? 0 : i, par, dStart);
           if (cat === 'approach' && s.end !== 'green' && s.end !== 'holed' && s.dir) { st.app.n++; st.app[s.dir]++; }
           if (dStart == null) return;
-          const lieStart = i === 0 ? 'fairway' : LIE[log[i - 1].end === 'ob' ? (i > 1 ? log[i - 2].end : 'tee') : log[i - 1].end] || 'rough';
+          const lieStart = j < 0 ? 'fairway' : LIE[log[j].end] || 'rough';
           const eStart = E.baselineYd(dStart, lieStart, goal);
           let eEnd = null, cost = 1;
           if (s.end === 'holed') eEnd = 0;
