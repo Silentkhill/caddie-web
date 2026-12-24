@@ -890,10 +890,24 @@ function plData(pl, e) {
   const wind = !!(e && e.wind), temp = !!(e && e.tempC != null), elev = !!(e && e.elevO != null && e.elevT != null);
   return { wind, temp, elev, any: wind || temp || elev };
 }
+/* the wind for the panel: speed and how it blows on this shot, with an arrow where up is towards the target */
+function windLine(O, T) {
+  const w = env.wind;
+  if (!w || w.kmh == null) return null;
+  const kmh = Math.round(w.kmh);
+  if (kmh < 5) return { html: 'Wind calm' };
+  const rel = ((w.dir + 180 - E.bearing(O, T)) % 360 + 360) % 360, rad = rel * Math.PI / 180;
+  const along = Math.cos(rad), cross = Math.sin(rad);
+  const how = Math.abs(along) >= Math.abs(cross) ? (along > 0 ? 'helping' : 'into you') : (cross > 0 ? 'left to right' : 'right to left');
+  const arrow = '<svg class="wxarrow" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><g transform="rotate(' + Math.round(rel) + ' 6 6)"><path d="M6 11V1.5M2.5 5 6 1.5 9.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g></svg>';
+  return { html: arrow + 'Wind ' + kmh + ' km/h ' + how };
+}
 function renderCaddie(O) {
   const clubEl = $('#cadClub'), textEl = $('#cadText');
   const two = (l1, l2) => { textEl.innerHTML = '<span class="ln">' + esc(l1) + '</span>' + (l2 ? '<span class="ln note">' + esc(l2) + '</span>' : ''); };
-  $('#wx').hidden = true;
+  const wxEl = $('#wx'), wl = O ? windLine(O, planRes && planRes.best && planRes.best.A ? planRes.best.A : pinOf()) : null;
+  if (wl) { wxEl.innerHTML = wl.html; wxEl.hidden = false; }
+  else { wxEl.textContent = 'No weather data'; wxEl.hidden = true; }
   const r = planRes;
   if (!r) { clubEl.textContent = '…'; two('Reading the hole'); return; }
   if (r.kind === 'error') { clubEl.textContent = '?'; two('Caddie error', r.msg); return; }
@@ -905,7 +919,7 @@ function renderCaddie(O) {
     const dat = plData(B.pl, envFor(O, pinOf()));
     const sub = dat.any && settings.playsLike ? 'plays ' + Math.round(B.pl.plays) : 'to ' + Math.round(B.pl.raw);
     clubEl.innerHTML = esc(name) + '<small>' + sub + '</small>';
-    $('#wx').hidden = !(settings.playsLike && !dat.any);
+    if (!wl) wxEl.hidden = !(settings.playsLike && !dat.any);
     const sw = sideWords(B.la, B.al);
     const line = !sw.length ? 'Go at the flag.' : sw.length === 1 ? sw[0] + ' of the flag.' : sw.join(', ') + '.';
     two(line, noteLine(r.notes) || shiftNote(B));
