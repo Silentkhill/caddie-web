@@ -114,10 +114,11 @@
     return best;
   }
 
-  /* front and back of green along the line from the golfer to the pin */
+  /* front and back of green along the line from the golfer to the pin;
+     null on the green, where the golfer is already past the front edge */
   function frontBack(O, C, green) {
     if (!green) return null;
-    if (inFeature(O, green)) return { front: 0, back: null };
+    if (inFeature(O, green)) return null;
     const r = sub(C, O), L = len(r), ts = [];
     for (const ring of green.outer) {
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {

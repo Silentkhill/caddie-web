@@ -91,6 +91,17 @@ test('front and back are measured along the line to the green, also from off to 
   near(fb.back, c + 15, 0.3, 'back');
 });
 
+/* The yardage row shows Front and Back from frontBack. Standing on the green, the
+   golfer is past the front edge, so "Front 0" was wrong, and Back was blank. With
+   no front or back to give, the row shows a dash for both, like a hole with no green. */
+test('on the green near the pin there is no front or back yardage (hole 3)', () => {
+  const { course } = loadFixture();
+  const h = course.holes[2];
+  const O = E.add(h.pin, [2, 1]);
+  assert.ok(E.inFeature(O, h.green), 'standing on the green');
+  assert.equal(E.frontBack(O, h.greenCentre, h.green), null);
+});
+
 test('no green mapped gives no front or back', () => {
   assert.equal(E.frontBack([0, 0], [0, 100], null), null);
 });
