@@ -1,0 +1,33 @@
+# Changelog
+
+## Version 10 (cache caddie-v10)
+
+### New look
+- New visual system in DESIGN.md: yardage book colours, a tee sign header, and text contrast of at least 7:1 on course screens, in light and dark mode.
+- Fonts: Atkinson Hyperlegible Next for text, Big Shoulders Display for yardages and headings.
+- Built for the iPhone 15 Pro size. The iPhone SE is no longer supported.
+
+### Play screen
+- Fixed the play screen filling only the top half of the phone.
+- The map is bigger, and the caddie panel shows the centre yardage large with back and front beside it.
+- Map tools are now icon buttons on the left. Exit moved to the Card sheet as Leave round.
+- Messages such as "On the 3rd tee?" show in a bar above the buttons and no longer cover the green.
+- Map labels no longer overlap each other or the green.
+- The tee shot detail says how much better the best club is in plain words, for example "saves about 1 shot in 7 over 3 wood", in place of decimals.
+
+### Caddie and stats fixes
+- Front and back yardages show a dash while you stand on the green, in place of "Front 0".
+- Foresight files with units in the headers, such as "Spin Rate (rpm)", now import launch angle and spin.
+- Strokes gained without GPS spots no longer counts only the bad shots. Shots are scored only on holes with a spot for every shot.
+- A re-tee after out of bounds counts as a tee shot played from the tee.
+- Approach plans run about twice as fast, with the same advice.
+
+### For testing
+- 54 logic tests in tests/ (`node --test tests/`).
+- Screenshot script covering 17 screens in light and dark (`node scripts/screenshot.cjs`).
+- A made-up 3-hole test course in fixtures/course.json (scripts/make-test-course.cjs), until a real course can be downloaded.
+
+### Known issues
+- If a shot is logged with no saved spot, the app uses where the phone is at that moment as the start point.
+- Streams count as about twice their real width on the map.
+- Weather and plays-like yardages were not tested here, since the weather service was not reachable.
