@@ -275,3 +275,19 @@ test('expected strokes rise with distance and with worse lies', () => {
   assert.equal(E.puttBaseline(0.3, 8), 0);
   assert.ok(E.puttBaseline(3, 8) < E.puttBaseline(30, 8));
 });
+
+test('a strong crosswind moves the aim upwind far enough that the shots land around the flag', () => {
+  /* open par 3, 200 m north, wind from the west at 40 km/h pushes the ball about 30 yd right */
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 200]], tags: { ref: '1', par: '3' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'green', ring: circle(0, 200, 15) },
+    { t: 'pin', pt: [0, 200] }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  const r = E.plan([0, 0], ctx, h, BAG, 8, { wind: { kmh: 40, dir: 270 } }, null);
+  assert.equal(r.kind, 'approach');
+  assert.ok(r.best.pl.drift > 25, 'drift should be over 25 yd right, got ' + r.best.pl.drift);
+  assert.ok(r.best.la < -24, 'aim should go past the old 24 yd grid edge, got ' + r.best.la);
+  near(r.best.la + r.best.pl.drift, 0, 4, 'shots should land around the flag:');
+});

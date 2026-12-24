@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 12 (cache caddie-v12)
+
+- The yellow oval now sits where your shots land, after wind and your usual lean move them. Before, it sat on the aim point, so in a crosswind it looked like the caddie was aiming away from the green. A short arrow runs from the aim point to the oval.
+- In a strong crosswind the caddie can now aim more than 24 yd off the flag, enough to bring the shots back to the green.
+- When no hazard note is shown, the panel says why the aim is off the flag, for example "Wind: 18 yd right".
+
 ## Version 11 (cache caddie-v11)
 
 - Course downloads no longer stop at "Map server returned 504". The app now tries four map servers, waits 10 seconds and tries them all again, then says plainly that the servers are busy.
