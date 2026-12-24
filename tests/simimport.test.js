@@ -55,6 +55,17 @@ test('FSX export with units in the headers: every column is read', () => {
   assert.equal(a.path, 1.5); assert.equal(a.face, 0.8); assert.equal(a.peak, 31);
 });
 
+test('FSX headers with units in brackets still map launch angle and spin rate', () => {
+  const r = S.read(FSX_UNITS_IN_HEADER);
+  assert.equal(r.shots[0].launch, 11.8);
+  assert.equal(r.shots[0].spin, 2550);
+  assert.equal(S.fieldOf('Launch Angle (deg)'), 'launch');
+  assert.equal(S.fieldOf('Launch Angle (°)'), 'launch');
+  assert.equal(S.fieldOf('Spin Rate [rpm]'), 'spin');
+  assert.equal(S.fieldOf('Side (yds)'), 'offline');
+  assert.equal(S.fieldOf('Carry (m)'), 'carry');
+});
+
 const FSX_UNITS_ROW = [
   'Club;Ball Speed;Launch Angle;Back Spin;Carry;Total;Offline;Club Speed;Angle of Attack',
   ';[km/h];[deg];[rpm];[m];[m];[m];[km/h];[deg]',

@@ -33,7 +33,9 @@
 
   /* what a header means, checked in order so "Club Speed" is not read as the club */
   function fieldOf(h) {
-    const s = h.toLowerCase().replace(/[\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+    const s = h.toLowerCase()
+      .replace(/[\[(]\s*(yds?|yards?|m|meters?|metres?|ft|feet|mph|km\/h|kph|m\/s|deg|degrees?|°|rpm|%|s)\s*[\])]/g, ' ') /* units like (yds) or [rpm] */
+      .replace(/[\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
     if (/^club( name| type)?$|^club ?[-:]?$/.test(s) || s === 'clubname') return 'club';
     if (/(club|head) ?speed/.test(s)) return 'clubSpeed';
     if (/ball ?speed/.test(s)) return 'ballSpeed';
