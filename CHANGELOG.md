@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 23 (cache caddie-v23)
+
+- Tee shots now say where the ball finishes and how far to aim off for wind or lean, on two lines: "Finish: fairway middle." and "Aim 33 yd right for the wind". Before, one number mixed both, so a 33 km/h crosswind could read as "54 yd right of fairway middle".
+- Where the ball finishes is measured across the fairway square to your shot, at the finish spot. The hole line can bend in the landing area, which put the fairway middle in the wrong place.
+- The club table shows Finish for each club instead of Aim.
+
 ## Version 22 (cache caddie-v22)
 
 - Tee shots: when wind or your lean moves the ball, the panel says so under the aim ("Wind: 39 yd left"), and the detail sheet explains the aim: where to aim, how far the ball moves, and where it finishes.

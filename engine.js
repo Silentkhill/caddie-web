@@ -514,18 +514,20 @@
       const pl = playsLike(total, bearing(O, probe.p), env);
       const phys = total * total / Math.max(60, pl.plays); /* plays longer means the ball goes shorter */
       const basePt = pointAt(hole.line, pr.s + phys * M);
-      const rr = right(basePt.dir);
+      const rr = right(unit(sub(basePt.p, O))); /* across the shot, not across the hole line, which can bend here */
       const ps = personalSd(dispersion(total, hcp, /driver|wood|hybrid/i.test(c.name), false), total, personal ? personal(c.name) : null);
       const sd = ps.sd;
-      /* aims are searched around the middle of the fairway where the ball lands, since the mapped hole line
-         can run along one edge; the search widens while the best aim sits at its edge */
-      const mid = fairwayMid(basePt.p, rr, ctx), c0 = mid == null ? 0 : 4 * Math.round(mid / 4);
+      /* Aims are searched so the ball finishes around the middle of the fairway, since the mapped hole line can run
+         along one edge; wind drift and the golfer's lean move the finish off the aim. The search widens while the
+         best aim sits at its edge. */
+      const shiftYd = pl.drift + ps.bias * YD;
+      const mid = fairwayMid(basePt.p, rr, ctx, 30), c0 = 4 * Math.round(((mid == null ? 0 : mid) - shiftYd) / 4);
       const seen = new Map();
       const at = la => {
         if (!seen.has(la)) {
           const A = add(basePt.p, mul(rr, la * M));
           const res = evalShot(O, A, ctx, { sdLat: sd.lat, sdDist: sd.dist, drift: pl.drift * M + ps.bias, carryFrac: c.carry / total, eOrigin });
-          seen.set(la, Object.assign(res, { A, la, fa: mid == null ? null : Math.round(la - mid), fwMid: mid, pl, sd, club: c, phys, centre: basePt.p, personal: ps.used, biasYd: ps.bias * YD }));
+          seen.set(la, Object.assign(res, { A, la, pl, sd, club: c, phys, centre: basePt.p, personal: ps.used, biasYd: ps.bias * YD, shiftYd }));
         }
         return seen.get(la);
       };
@@ -538,6 +540,14 @@
         else if (pick.la >= hi && hi < AIM_MAX) hi += 20;
         else break;
       }
+      /* Where the ball finishes on average, and where that is across the fairway, measured square to the shot
+         (not to the hole line, which can bend there). fin is yards right (+) or left (-) of the fairway middle,
+         null when no fairway is mapped across the finish; finLine is the same from the hole line. */
+      const sDir = unit(sub(pick.A, O)), F = add(pick.A, mul(right(sDir), shiftYd * M));
+      const fd = unit(sub(F, O)), fm = fairwayMid(F, right(fd), ctx, 15); /* only a fairway under or beside the finish */
+      pick.F = F;
+      pick.fin = fm == null ? null : Math.round(-fm);
+      pick.finLine = Math.round(pick.la + shiftYd);
       results.push(pick);
     }
     results.sort((a, b) => a.e - b.e);
@@ -555,8 +565,8 @@
   }
 
   /* Yards from point p, along unit vector r (positive right), to the middle of the fairway there: the fairway
-     under p, else the nearest one within 70 yd. Null when none is mapped across that line. */
-  function fairwayMid(p, r, ctx) {
+     under p, else the nearest one within 70 yd (or maxGap yd). Null when none is mapped across that line. */
+  function fairwayMid(p, r, ctx, maxGap) {
     const offs = [], lies = [];
     for (let o = -70; o <= 70; o += 2) { offs.push(o); lies.push(classify(add(p, mul(r, o * M)), ctx) === 'fairway'); }
     const runs = []; let st = -1;
@@ -567,6 +577,7 @@
     if (!runs.length) return null;
     const gap = rn => (rn[0] <= 0 && rn[1] >= 0 ? 0 : Math.min(Math.abs(rn[0]), Math.abs(rn[1])));
     const rn = runs.sort((a, b) => gap(a) - gap(b))[0];
+    if (maxGap != null && gap(rn) > maxGap) return null;
     return (rn[0] + rn[1]) / 2;
   }
 
