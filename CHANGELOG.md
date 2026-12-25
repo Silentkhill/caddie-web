@@ -1,5 +1,11 @@
 # Changelog
 
+## Version 21 (cache caddie-v21)
+
+- Tee shot aim is now measured from the middle of the fairway where the ball lands, not from the mapped hole line, which can run along one edge of the fairway. Where no fairway is mapped there, the aim is still measured from the hole line, and the caddie says so.
+- The caddie looks for the best aim as far as 100 yd either side, instead of stopping at 36 yd.
+- When two clubs score within about one shot in 30, the caddie calls it a tie and picks the one that finds water or out of bounds clearly less often. The club table shows the pick first and marks the tied club Same.
+
 ## Version 20 (cache caddie-v20)
 
 - The app opens instantly again. Version 16 made it check the internet for every file on each open, which took up to 3 seconds with weak signal. Now it opens from the saved copy and checks for a new version in the background. When one arrives, the app reloads itself once, only on the home, settings or past rounds screen, never in the middle of a hole.

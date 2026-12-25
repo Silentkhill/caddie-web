@@ -950,8 +950,8 @@ function renderCaddie(O) {
     two(line, noteLine(r.notes) || shiftNote(B));
   } else {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
-    const la = B.la;
-    const line = Math.abs(la) < 3 ? 'Down the centre line.' : Math.abs(la) + ' yd ' + (la < 0 ? 'left' : 'right') + ' of centre.';
+    const line = B.fa != null ? (Math.abs(B.fa) < 3 ? 'Middle of the fairway.' : Math.abs(B.fa) + ' yd ' + (B.fa < 0 ? 'left' : 'right') + ' of fairway middle.')
+      : Math.abs(B.la) < 3 ? 'Along the hole line.' : Math.abs(B.la) + ' yd ' + (B.la < 0 ? 'left' : 'right') + ' of the hole line.';
     let note = '';
     if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest ' + r.window.from + ' to ' + r.window.to + ' yd';
     two(line, note);
@@ -985,16 +985,20 @@ $('#cadMain').onclick = () => {
     html += '<dt>Why</dt><dd>' + whyText(B, r.flag) + '</dd>';
   } else {
     /* tee-shot wording (DESIGN.md V3-1): no strokes to two decimals, only "1 shot in N" */
-    const ranked = r.byClub.slice().sort((p, q) => p.e - q.e), top = ranked[0], next = ranked[1];
+    /* the recommended club first (on a tie it can be the safer one, not the lowest score), then the rest by score */
+    const top = B, ranked = [top].concat(r.byClub.filter(c => c !== top).sort((p, q) => p.e - q.e)), next = ranked[1];
+    const pct = v => Math.round(v * 100) + '%';
     let plan = 'Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in.';
-    if (next) {
+    if (r.safer) plan += ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here. ' + top.club.name + ' finds water or out of bounds less often: ' + pct(top.pWet) + ' against ' + pct(next.pWet) + '.';
+    else if (next) {
       const d = next.e - top.e;
-      plan += d < 0.02 ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves ' + savesText(d) + ' over ' + next.club.name + '.';
+      plan += d < E.TIE ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves ' + savesText(d) + ' over ' + next.club.name + '.';
     }
     html += '<dt>Plan</dt><dd>' + esc(plan) + '</dd>';
-    const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < 0.02 ? 'Same' : extraText(c.e - top.e));
-    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Penalty</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + (Math.abs(c.la) < 3 ? 'centre' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R')) + '</td><td>' + Math.round(c.pFair * 100) + '%</td><td>' + Math.round(c.pWet * 100) + '%</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
-      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">Aim is yards from the centre line. Fairway is the share of shots that finish on it. Penalty is the share in water or out of bounds. +1 in 20 means about one extra shot every 20 times you play that club from here, +1 shot means a whole shot more every time.</p>' : '') + '</dd>';
+    const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < E.TIE ? 'Same' : extraText(c.e - top.e));
+    const aimCell = c => c.fa != null ? (Math.abs(c.fa) < 3 ? 'middle' : Math.abs(c.fa) + (c.fa < 0 ? ' L' : ' R')) : (Math.abs(c.la) < 3 ? 'line' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R'));
+    html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Penalty</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + aimCell(c) + '</td><td>' + pct(c.pFair) + '</td><td>' + pct(c.pWet) + '</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
+      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">Aim is yards left or right of the middle of the fairway where the ball lands, or of the hole line where no fairway is mapped there. Fairway is the share of shots that finish on it. Penalty is the share in water or out of bounds. +1 in 20 means about one extra shot every 20 times you play that club from here, +1 shot means a whole shot more every time.</p>' : '') + '</dd>';
     if (r.profile) {
       const drv = settings.bag.reduce((m, c) => Math.max(m, c.carry + c.roll), 0);
       const at = r.profile.reduce((m, p) => (Math.abs(p.s - drv) < Math.abs(m.s - drv) ? p : m), r.profile[0]);
