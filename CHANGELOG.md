@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 20 (cache caddie-v20)
+
+- The app opens instantly again. Version 16 made it check the internet for every file on each open, which took up to 3 seconds with weak signal. Now it opens from the saved copy and checks for a new version in the background. When one arrives, the app reloads itself once, only on the home, settings or past rounds screen, never in the middle of a hole.
+
 ## Version 19 (cache caddie-v19)
 
 - Backup and restore, in Past rounds and in Settings. Save a backup sends one file with everything (rounds, a round in progress, practice, simulator imports, bag and settings, downloaded courses) to the share sheet, so you can save it to Files or email it. Restore from a backup adds what is missing and never deletes anything; you choose whether to take the backup's bag and settings. Old "Export all rounds" files restore too.
