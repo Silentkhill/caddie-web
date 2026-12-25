@@ -1621,13 +1621,18 @@ renderHome();
 if ('serviceWorker' in navigator) {
   const hadWorker = !!navigator.serviceWorker.controller;
   let updated = false;
+  /* reload into a new version only off the course screens, with no sheet open and nothing being typed */
+  const calm = () => ['home', 'settings', 'history'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('on'); })
+    && !$('#sheet').classList.contains('on') && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
   navigator.serviceWorker.register('sw.js').catch(() => {});
-  /* a new version took over: reload when the golfer comes back to the app, but only off the course screens */
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadWorker) updated = true; });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadWorker) return; /* first install: this page is already the newest */
+    updated = true;
+    if (calm()) location.reload();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (updated && calm()) { location.reload(); return; }
     navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
-    const onHome = ['home', 'settings'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('on'); });
-    if (updated && onHome && !$('#sheet').classList.contains('on')) location.reload();
   });
 }
