@@ -316,3 +316,34 @@ test('a strong crosswind moves the aim upwind far enough that the shots land aro
   assert.ok(r.best.la < -24, 'aim should go past the old 24 yd grid edge, got ' + r.best.la);
   near(r.best.la + r.best.pl.drift, 0, 4, 'shots should land around the flag:');
 });
+
+/* Broadie's tour baseline (Every Shot Counts), at the handicap where the scaling is neutral */
+test('baseline matches the published tour table at a tour player handicap', () => {
+  const tour = -2.5;
+  near(E.baselineYd(100, 'fairway', tour), 2.80, 1e-9);
+  near(E.baselineYd(100, 'rough', tour), 3.02, 1e-9);
+  near(E.baselineYd(100, 'bunker', tour), 3.23, 1e-9);
+  near(E.baselineYd(100, 'woods', tour), 3.80, 1e-9);
+  near(E.baselineYd(20, 'bunker', tour), 2.53, 1e-9);
+  near(E.puttBaseline(3, tour), 1.04, 1e-9);
+  near(E.puttBaseline(10, tour), 1.61, 1e-9);
+  near(E.puttBaseline(20, tour), 1.87, 1e-9);
+});
+
+test('baseline: rough is worse than fairway and recovery worse than rough at every distance', () => {
+  for (let d = 20; d <= 500; d += 10) {
+    assert.ok(E.baselineYd(d, 'rough', 8) > E.baselineYd(d, 'fairway', 8), d + ' yd rough');
+    assert.ok(E.baselineYd(d, 'woods', 8) > E.baselineYd(d, 'rough', 8), d + ' yd recovery');
+  }
+});
+
+test('baseline: a higher handicap needs more strokes, and scratch is about 2.5 a round behind tour', () => {
+  assert.ok(E.baselineYd(150, 'fairway', 8) > E.baselineYd(150, 'fairway', 5));
+  assert.ok(E.puttBaseline(10, 18) > E.puttBaseline(10, 8));
+  /* a tour round: 18 tee shots worth 71.5 strokes in all */
+  const perHole = 71.5 / 18, scaled = h => 18 * (1 + (perHole - 1) * (1 + (2.5 + h) / 53.5));
+  near(scaled(0) - 71.5, 2.5, 1e-9);
+  near(scaled(8) - scaled(0), 8, 1e-9);
+  /* an 8 handicap from 150 yd in the fairway: about 3.35 */
+  near(E.baselineYd(150, 'fairway', 8), 3.35, 0.05);
+});

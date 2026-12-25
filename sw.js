@@ -1,6 +1,6 @@
 /* cAddIe service worker: keeps the app usable on the course without signal.
    Course data lives in localStorage, so only the app shell and fonts are cached here. */
-const V = 'caddie-v18';
+const V = 'caddie-v19';
 const SHELL = ['./', 'index.html', 'app.js', 'engine.js', 'analysis.js', 'drills.js', 'simimport.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 /* cache: 'reload' skips the browser's own cache, which GitHub Pages lets keep files for 10 minutes,
    so a new version never stores the old files */

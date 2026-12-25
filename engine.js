@@ -304,12 +304,25 @@
   }
 
   /* ---------- expected strokes ----------
-     Rough baseline for a mid-handicap amateur, built from the shape of
-     Broadie-style strokes-gained tables. Placeholder values, meant to be
-     replaced with researched numbers. Fairway and sand in yards, green in feet. */
-  const FW = [[5, 2.3], [20, 2.5], [40, 2.65], [60, 2.75], [80, 2.85], [100, 2.92], [125, 3.03], [150, 3.15], [175, 3.3], [200, 3.45], [225, 3.62], [250, 3.8], [275, 3.95], [300, 4.1], [350, 4.38], [400, 4.62], [450, 4.86], [500, 5.1], [550, 5.35], [650, 5.8]];
-  const GREEN = [[1, 1.0], [2, 1.01], [3, 1.05], [4, 1.13], [5, 1.23], [6, 1.32], [8, 1.45], [10, 1.56], [15, 1.72], [20, 1.82], [25, 1.9], [30, 1.96], [40, 2.05], [50, 2.12], [60, 2.18], [80, 2.3], [100, 2.4], [150, 2.6]];
-  const SAND = [[3, 2.4], [10, 2.5], [20, 2.6], [40, 2.8], [60, 3.0]];
+     PGA Tour baseline: average strokes to hole out by distance and lie, from Mark Broadie,
+     Every Shot Counts (Gotham Books, 2014), built on ShotLink data. The book was not available here;
+     the values were checked against tables that reproduce it, which agree at 100 yd (fairway 2.80,
+     rough 3.02, sand 3.23, recovery 3.80), sand 20 yd 2.53, and putts at 2, 3, 4, 5, 6, 8, 10, 20,
+     30 and 60 ft: https://github.com/shottogolf/strokes-gained , https://whygolf.com/pages/strokes-gained-calculator ,
+     https://gscaddie.com/guides/strokes-gained-simulator-golf , https://strokesgain.com/strokes-gained-putting-calculator
+     Distances in yards, green in feet. Shorter than the first row uses the first row. */
+  const FW = [[20, 2.40], [40, 2.60], [60, 2.70], [80, 2.75], [100, 2.80], [120, 2.85], [140, 2.91], [160, 2.98], [180, 3.08], [200, 3.19],
+    [220, 3.32], [240, 3.45], [260, 3.58], [280, 3.69], [300, 3.78], [320, 3.84], [340, 3.88], [360, 3.95], [380, 4.03], [400, 4.11],
+    [420, 4.15], [440, 4.20], [460, 4.29], [480, 4.40], [500, 4.53]];
+  const ROUGH = [[20, 2.59], [40, 2.78], [60, 2.91], [80, 2.96], [100, 3.02], [120, 3.08], [140, 3.15], [160, 3.23], [180, 3.31], [200, 3.42],
+    [220, 3.53], [240, 3.64], [260, 3.74], [280, 3.83], [300, 3.90], [320, 3.95], [340, 4.02], [360, 4.11], [380, 4.21], [400, 4.30],
+    [420, 4.34], [440, 4.39], [460, 4.48], [480, 4.59], [500, 4.72]];
+  const SAND = [[20, 2.53], [40, 2.82], [60, 3.15], [80, 3.24], [100, 3.23], [120, 3.21], [140, 3.22], [160, 3.28], [180, 3.40], [200, 3.55],
+    [220, 3.70], [240, 3.84], [260, 3.93], [280, 4.00], [300, 4.04]];
+  const RECOVERY = [[100, 3.80], [120, 3.78], [140, 3.80], [160, 3.81], [180, 3.82], [200, 3.87], [220, 3.92], [240, 3.97], [260, 4.03],
+    [280, 4.10], [300, 4.20], [320, 4.31], [340, 4.44], [360, 4.56], [380, 4.66], [400, 4.75]];
+  const GREEN = [[1, 1.0], [2, 1.01], [3, 1.04], [4, 1.13], [5, 1.23], [6, 1.34], [7, 1.42], [8, 1.50], [9, 1.56], [10, 1.61], [15, 1.78],
+    [20, 1.87], [30, 1.98], [40, 2.06], [50, 2.14], [60, 2.21], [90, 2.40]];
   function interp(t, x) {
     if (x <= t[0][0]) return t[0][1];
     for (let i = 1; i < t.length; i++) {
@@ -321,13 +334,20 @@
   function rawBaseline(d, lie) {
     switch (lie) {
       case 'green': return d * 3 < 0.6 ? 0 : interp(GREEN, d * 3);
-      case 'bunker': return d <= 60 ? interp(SAND, d) : interp(FW, d) + 0.45;
-      case 'woods': return interp(FW, d) + 0.75;
-      case 'rough': return interp(FW, d) + 0.1 + 0.0013 * Math.min(d, 200);
+      case 'bunker': return d <= 300 ? interp(SAND, d) : interp(ROUGH, d) + 0.14; /* past the table: the gap at 300 yd */
+      case 'woods': return d >= 100 ? interp(RECOVERY, d) : interp(ROUGH, d) + 0.78; /* the gap at 100 yd */
+      case 'rough': return interp(ROUGH, d);
       default: return interp(FW, d);
     }
   }
-  const scaleH = (e, hcp) => (e < 1 ? e : 1 + (e - 1) * (1 + (hcp - 10) * 0.015));
+  /* From the tour baseline to a golfer's handicap: every shot's worth past holing out grows by the same share.
+     A scratch golfer averages about 2.5 strokes a round more than a tour player (2.25 in GolfWRX's analysis,
+     about 2.6 in MyGolfSpy's: https://www.golfwrx.com/386250/the-statistical-differences-between-a-scratch-golfer-and-pga-tour-player/ ,
+     https://mygolfspy.com/news-opinion/pro-vs-scratch-golfer-suprising-stats-that-highlight-the-skill-gap/ ),
+     and a handicap index adds about one stroke a round per point. A tour round is about 53.5 strokes past
+     holing out on every hole (71.5 minus 18). */
+  const TOUR_ROUND = 53.5, SCRATCH_GAP = 2.5;
+  const scaleH = (e, hcp) => (e < 1 ? e : 1 + (e - 1) * (1 + (SCRATCH_GAP + hcp) / TOUR_ROUND));
   /* expected strokes to hole out from a distance in yards and a lie, for a given handicap */
   function baselineYd(d, lie, hcp) { return scaleH(rawBaseline(d, lie), hcp); }
   function puttBaseline(ft, hcp) { return scaleH(ft < 0.6 ? 0 : interp(GREEN, ft), hcp); }
