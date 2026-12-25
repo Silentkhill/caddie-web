@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 24 (cache caddie-v24)
+
+- Shot log: after each shot, the log works out how far you have left and picks the club for that distance first. A 300 yd drive on a 450 yd hole leaves about 150, so it offers your 150 yd club. It uses your GPS spot when one is saved, and your bag distances otherwise. Tap another club to change it.
+- The shot heading shows the distance left, for example "Shot 2 from the fairway, about 150 yd to the pin", or "near the green" when the estimate is under 20 yd.
+
 ## Version 23 (cache caddie-v23)
 
 - Tee shots now say where the ball finishes and how far to aim off for wind or lean, on two lines: "Finish: fairway middle." and "Aim 33 yd right for the wind". Before, one number mixed both, so a 33 km/h crosswind could read as "54 yd right of fairway middle".

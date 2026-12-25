@@ -431,3 +431,33 @@ test('tee finish is measured square to the shot where the hole line bends', () =
   near(B.fin, Math.round(trueOff), 3, 'finish against the true fairway middle');
   assert.ok(Math.abs(B.fin) <= 6, 'finishes near the middle, got ' + B.fin);
 });
+
+const bagOf = b => b.map(c => Object.assign({}, c));
+
+test('shot log: after the drive, picks the club for the distance left', () => {
+  const bag = bagOf(BAG);
+  /* the golfer's example: a 300 yd drive leaves 150, which is a 9 iron for a 150 yd 9 iron */
+  const mine = bag.map(c => c.name === 'Driver' ? { name: 'Driver', carry: 280, roll: 20 } : c.name === '9 iron' ? { name: '9 iron', carry: 150, roll: 2 } : c.name === '8 iron' ? { name: '8 iron', carry: 162, roll: 3 } : c);
+  const r = E.nextShot(450, 4, [{ end: 'fairway', club: 'Driver', fromYd: null }], mine, null);
+  assert.equal(r.yd, 150); assert.equal(r.est, true); assert.equal(r.club, '9 iron');
+});
+
+test('shot log: tee club, layups, penalties, GPS spots and unknown clubs', () => {
+  const bag = bagOf(BAG);
+  assert.equal(E.nextShot(431, 4, [], bag, null).club, 'Driver');
+  assert.equal(E.nextShot(165, 3, [], bag, null).club, '7 iron');
+  /* par 5: the drive leaves 245, out of reach, so the longest club that is not the driver */
+  assert.equal(E.nextShot(520, 5, [{ end: 'fairway', club: 'Driver', fromYd: null }], bag, null).club, '3 wood');
+  /* out of bounds replays from the tee */
+  const ob = E.nextShot(431, 4, [{ end: 'ob', club: 'Driver', fromYd: null }], bag, null);
+  assert.equal(ob.yd, 431); assert.equal(ob.club, 'Driver');
+  /* a GPS spot wins over bag distances */
+  const g = E.nextShot(431, 4, [{ end: 'rough', club: 'Driver', fromYd: 431 }], bag, 120);
+  assert.equal(g.yd, 120); assert.equal(g.est, false); assert.equal(g.club, '52°');
+  /* a shot with no club leaves the distance unknown */
+  assert.equal(E.nextShot(431, 4, [{ end: 'fairway', club: null, fromYd: null }], bag, null).club, null);
+  /* on the green, no club */
+  assert.equal(E.nextShot(431, 4, [{ end: 'green', club: '8 iron', fromYd: null }], bag, null).club, null);
+  /* a long wedge past the pin still counts the distance back */
+  assert.equal(E.nextShot(100, 4, [{ end: 'rough', club: '9 iron', fromYd: null }], bag, null).yd, 44);
+});

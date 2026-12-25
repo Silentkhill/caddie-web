@@ -1297,11 +1297,24 @@ const RES_NAME = Object.fromEntries(RESULTS);
 const DIRS = [['L', 'Left'], ['R', 'Right'], ['S', 'Short'], ['Lg', 'Long']];
 const DIR_NAME = Object.fromEntries(DIRS);
 const FROM = { fairway: 'the fairway', rough: 'the rough', sand: 'the sand', trees: 'the trees', water: 'a drop', ob: 'the same spot again' };
-let logClub = null;
+let logClub;
+/* The club the log offers first for the next shot, and the yards left to the pin: the caddie's club when the
+   golfer is standing at that shot (on the tee for shot 1, or at their GPS spot for the shot after the last one
+   logged when the sheet opened), otherwise worked out from the shots logged so far and the bag distances
+   (E.nextShot). */
+function logSuggest(h, hs, onCourse, openedAt) {
+  const log = hs.shots.filter(s => s.end), pin = pinOf(), yd = p => E.dist(p, pin) * YD;
+  const atBall = onCourse && originInfo().mode === 'gps';
+  if (planRes && planRes.club && planRes.kind !== 'error' && (log.length === 0 ? !atBall || planRes.onTee : atBall && log.length === openedAt))
+    return { club: planRes.club.name, yd: Math.round(planRes.dPin), est: false };
+  const spot = s => (s.lat != null ? yd(C.proj.xy(s.lat, s.lon)) : null);
+  const pending = hs.shots.find(s => !s.end && s.lat != null);
+  return E.nextShot(h.length * YD, h.par, log.map(s => ({ end: s.end, club: s.club, fromYd: spot(s) })), settings.bag, pending ? spot(pending) : null);
+}
 function openLog(onCourse) {
   if (!round) return;
-  const h = hole(), hs = holeState();
-  logClub = onCourse && planRes && planRes.club ? planRes.club.name : null;
+  const h = hole(), hs = holeState(), openedAt = hs.shots.filter(s => s.end).length;
+  logClub = undefined; /* undefined: offer the suggestion; null: the golfer cleared it */
   const finish = () => {
     hs.score = A.deriveScore(hs, h.par); saveRound(); closeSheet();
     const d = hs.score.strokes - h.par;
@@ -1317,7 +1330,10 @@ function openLog(onCourse) {
     html += '<p class="sub">' + (log.length ? (log.length + pen) + ' so far' + (pen ? ', including ' + pen + ' penalty' : '') + (hs.putt && hs.putt.n ? ' plus ' + hs.putt.n + ' putts' : '') : 'Tap where each shot finished. Putts come last.') + '</p>';
     if (log.length) html += '<div class="chips">' + log.map((s, i) => '<span class="chip c-' + s.end + '">' + (i + 1) + '. ' + RES_NAME[s.end] + (s.dir ? ' ' + DIR_NAME[s.dir].toLowerCase() : '') + (s.club ? ', ' + esc(s.club) : '') + '</span>').join('') + '</div>';
     if (!onGreen && !holed) {
-      html += '<div class="lbl">Shot ' + (log.length + 1) + ' from ' + (last ? FROM[last.end] : 'the tee') + (pending ? '. Spot already saved.' : '') + '</div>';
+      const sug = logSuggest(h, hs, onCourse, openedAt);
+      if (logClub === undefined) logClub = sug.club && settings.bag.some(c => c.name === sug.club) ? sug.club : null;
+      const left = sug.yd == null ? '' : sug.est && sug.yd < 20 ? ', near the green' : sug.yd > 0 ? ', ' + (sug.est ? 'about ' : '') + sug.yd + ' yd to the pin' : '';
+      html += '<div class="lbl">Shot ' + (log.length + 1) + ' from ' + (last ? FROM[last.end] : 'the tee') + left + (pending ? '. Spot already saved.' : '') + '</div>';
       html += '<div class="clubwrap"><div class="clubs">' + settings.bag.map(c => '<button data-club="' + esc(c.name) + '" aria-pressed="' + (logClub === c.name) + '">' + esc(c.name) + '</button>').join('') + '</div></div>';
       html += '<div class="res">' + RESULTS.map(([k, n]) => '<button class="c-' + k + '" data-res="' + k + '">' + n + '</button>').join('') + '</div>';
     }
@@ -1348,7 +1364,7 @@ function openLog(onCourse) {
         hs.shots.push(shot);
       }
       shot.end = end; shot.dir = null; if (logClub) shot.club = logClub;
-      logClub = null; hs.score = null;
+      logClub = undefined; hs.score = null;
       if (end === 'holed') { hs.putt = { ft: null, n: 0 }; finish(); return; }
       saveRound(); draw(b); renderPlay();
     });
@@ -1364,7 +1380,7 @@ function openLog(onCourse) {
         if (lastShot.lat != null && lastShot.auto) { lastShot.end = null; lastShot.dir = null; }
         else hs.shots.splice(hs.shots.indexOf(lastShot), 1);
       }
-      saveRound(); draw(b); renderPlay();
+      logClub = undefined; saveRound(); draw(b); renderPlay();
     };
     b.querySelector('#totalOnly').onclick = () => { closeSheet(); setTimeout(openScoreOnly, 250); };
   };
