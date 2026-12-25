@@ -389,7 +389,7 @@
   function evalShot(O, A, ctx, o) {
     const v = sub(A, O), D = len(v), d = unit(v), r = right(d);
     const N = Z[0].length;
-    let sum = 0, wet = 0, sandy = 0, onGreen = 0, fair = 0;
+    let sum = 0, wet = 0, sandy = 0, onGreen = 0, fair = 0, trees = 0;
     for (let i = 0; i < N; i++) {
       const along = D + Z[0][i] * o.sdDist, lat = Z[1][i] * o.sdLat + o.drift;
       const P = add(O, add(mul(d, along), mul(r, lat)));
@@ -401,10 +401,10 @@
       let e;
       if (lie === 'water') { e = 1 + expected(P, 'rough', ctx) + 0.05; wet++; }
       else if (lie === 'ob') { e = 1 + o.eOrigin; wet++; }
-      else { e = expected(P, lie, ctx); if (lie === 'bunker') sandy++; if (lie === 'green') onGreen++; if (lie === 'fairway') fair++; }
+      else { e = expected(P, lie, ctx); if (lie === 'bunker') sandy++; if (lie === 'green') onGreen++; if (lie === 'fairway') fair++; if (lie === 'woods') trees++; }
       sum += e;
     }
-    return { e: 1 + sum / N, pWet: wet / N, pSand: sandy / N, pGreen: onGreen / N, pFair: fair / N };
+    return { e: 1 + sum / N, pWet: wet / N, pSand: sandy / N, pGreen: onGreen / N, pFair: fair / N, pWoods: trees / N };
   }
 
   /* Share of the yardage a straight head or tail wind adds (+) or takes off (-), by the wind

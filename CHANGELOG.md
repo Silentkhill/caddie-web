@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 22 (cache caddie-v22)
+
+- Tee shots: when wind or your lean moves the ball, the panel says so under the aim ("Wind: 39 yd left"), and the detail sheet explains the aim: where to aim, how far the ball moves, and where it finishes.
+- The plan now says why the better club wins: the trouble the other club finds more often (water or out of bounds, trees, bunkers, missing the fairway) or the distance it leaves.
+- "Leaves about" is measured from where the ball finishes, not from the aim point.
+- The caddie now counts how often a tee shot ends in the trees.
+
 ## Version 21 (cache caddie-v21)
 
 - Tee shot aim is now measured from the middle of the fairway where the ball lands, not from the mapped hole line, which can run along one edge of the fairway. Where no fairway is mapped there, the aim is still measured from the hole line, and the caddie says so.
