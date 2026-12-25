@@ -581,6 +581,36 @@
     return (rn[0] + rn[1]) / 2;
   }
 
+  /* Shot log: yards left to the pin before the next shot, and the club that suits it.
+     lenYd: tee to pin along the hole. shots: logged shots in order, each { end, club, fromYd } where fromYd is
+     the yards to the pin from the GPS spot it was hit from, or null. nowYd: yards to the pin from a spot saved
+     for the next shot, or null. Each shot without a spot is taken to go its club's full distance (carry plus
+     roll) along the hole; out of bounds replays from the same spot; the green or the hole ends the estimate.
+     Returns { yd, est, club }: est is true when the yards come from bag distances, not a GPS spot. */
+  function nextShot(lenYd, par, shots, bag, nowYd) {
+    let yd = lenYd, est = false, fromTee = true;
+    for (const s of shots) {
+      if (s.fromYd != null) { yd = s.fromYd; est = false; }
+      if (s.end === 'green' || s.end === 'holed') return { yd: null, est: false, club: null };
+      if (s.end === 'ob') continue;
+      fromTee = false;
+      const c = s.club && bag.find(b => b.name === s.club);
+      if (!c) { yd = null; break; }
+      yd = Math.abs(yd - (c.carry + c.roll)); est = true;
+    }
+    if (nowYd != null) { yd = nowYd; est = false; fromTee = false; }
+    if (yd == null) return { yd: null, est: false, club: null };
+    yd = Math.round(yd);
+    const first = fromTee;
+    const noDriver = bag.filter(c => !/driver/i.test(c.name));
+    const reach = Math.max(...noDriver.map(c => c.carry));
+    let club;
+    if (first && par > 3) club = clubFor(yd, bag, true, true).club;            /* tee shot on a par 4 or 5: by total distance */
+    else if (!first && yd > reach + 12) club = clubFor(yd, noDriver, true, false).club; /* out of reach: the longest useful club */
+    else club = clubFor(yd, bag, false, first).club;                           /* to the green: by carry */
+    return { yd, est, club: club ? club.name : null };
+  }
+
   /* fairway width and gap between trouble, sampled across the hole */
   function fairwayProfile(hole, ctx, fromYd, toYd) {
     const out = [];
@@ -658,7 +688,7 @@
   const api = {
     YD, M, sub, add, mul, dist, unit, right, dot, bearing, makeProjector, parseOverpass, prepareCourse,
     holeContext, classify, expected, baselineYd, puttBaseline, plan, playsLike, clubFor, frontBack, pointAt, projectOnLine,
-    lineLength, lineDist, featDist, inFeature, centroid, fairwayProfile, widestWindow, greenNotes, dispersion, safestOfTie, fairwayMid, TIE
+    lineLength, lineDist, featDist, inFeature, centroid, fairwayProfile, widestWindow, greenNotes, dispersion, safestOfTie, fairwayMid, TIE, nextShot
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CaddieEngine = api;
