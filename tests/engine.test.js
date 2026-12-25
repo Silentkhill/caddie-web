@@ -347,3 +347,39 @@ test('baseline: a higher handicap needs more strokes, and scratch is about 2.5 a
   /* an 8 handicap from 150 yd in the fairway: about 3.35 */
   near(E.baselineYd(150, 'fairway', 8), 3.35, 0.05);
 });
+
+/* the mapped hole line runs down the left edge of the fairway, beside a pond (like the golfer's hole 1) */
+function edgePlan(fwLeft, fwRight) {
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 394]], tags: { ref: '1', par: '4' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'fairway', ring: box(fwLeft, 110, fwRight, 375) },
+    { t: 'water', ring: box(-45, 215, -8, 300) },
+    { t: 'green', ring: circle(0, 394, 15) }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  return E.plan(h.tee, ctx, h, BAG, 8, null, null);
+}
+
+test('tee aim is given from the middle of the fairway, not the hole line', () => {
+  const r = edgePlan(-2, 34);
+  assert.equal(r.kind, 'positional');
+  near(r.best.fwMid, 16 * YD, 3, 'fairway middle');
+  assert.ok(Math.abs(r.best.fa) <= 6, 'aim near the fairway middle, got ' + r.best.fa);
+  r.byClub.forEach(c => { if (c.fa != null) near(c.fa, Math.round(c.la - c.fwMid), 0, c.club.name); });
+});
+
+test('tee aim search reaches a fairway far from the hole line', () => {
+  const r = edgePlan(50, 90); /* fairway middle about 77 yd right of the line, past the old 36 yd limit */
+  const drv = r.byClub.find(c => c.club.name === 'Driver');
+  assert.ok(drv.la > 60, 'driver aims at the fairway, got ' + drv.la);
+  assert.ok(drv.pFair > 0.6, 'driver finds the fairway, got ' + drv.pFair);
+});
+
+test('on a tie, the caddie takes the club that finds trouble less often', () => {
+  const D = { club: { name: 'Driver' }, e: 4.400, pWet: 0.11 }, W = { club: { name: '3 wood' }, e: 4.422, pWet: 0 }, H = { club: { name: 'Hybrid' }, e: 4.54, pWet: 0 };
+  assert.equal(E.safestOfTie([D, W, H]), W, 'one shot in 45 apart is a tie');
+  assert.equal(E.safestOfTie([D, { club: { name: '3 wood' }, e: 4.45, pWet: 0 }]), D, 'one shot in 20 apart is not a tie');
+  const D2 = { club: { name: 'Driver' }, e: 4.4, pWet: 0.02 }, W2 = { club: { name: '3 wood' }, e: 4.41, pWet: 0.01 };
+  assert.equal(E.safestOfTie([D2, W2]), D2, 'a one point penalty difference does not change the pick');
+});

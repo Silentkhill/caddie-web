@@ -517,17 +517,57 @@
       const rr = right(basePt.dir);
       const ps = personalSd(dispersion(total, hcp, /driver|wood|hybrid/i.test(c.name), false), total, personal ? personal(c.name) : null);
       const sd = ps.sd;
-      const all = [];
-      for (let la = -36; la <= 36; la += 4) {
-        const A = add(basePt.p, mul(rr, la * M));
-        const res = evalShot(O, A, ctx, { sdLat: sd.lat, sdDist: sd.dist, drift: pl.drift * M + ps.bias, carryFrac: c.carry / total, eOrigin });
-        all.push(Object.assign(res, { A, la, pl, sd, club: c, phys, centre: basePt.p, personal: ps.used, biasYd: ps.bias * YD }));
+      /* aims are searched around the middle of the fairway where the ball lands, since the mapped hole line
+         can run along one edge; the search widens while the best aim sits at its edge */
+      const mid = fairwayMid(basePt.p, rr, ctx), c0 = mid == null ? 0 : 4 * Math.round(mid / 4);
+      const seen = new Map();
+      const at = la => {
+        if (!seen.has(la)) {
+          const A = add(basePt.p, mul(rr, la * M));
+          const res = evalShot(O, A, ctx, { sdLat: sd.lat, sdDist: sd.dist, drift: pl.drift * M + ps.bias, carryFrac: c.carry / total, eOrigin });
+          seen.set(la, Object.assign(res, { A, la, fa: mid == null ? null : Math.round(la - mid), fwMid: mid, pl, sd, club: c, phys, centre: basePt.p, personal: ps.used, biasYd: ps.bias * YD }));
+        }
+        return seen.get(la);
+      };
+      let lo = c0 - 40, hi = c0 + 40, pick;
+      for (;;) {
+        for (let la = lo; la <= hi; la += 4) at(la);
+        const all = [...seen.values()], min = Math.min(...all.map(x => x.e));
+        pick = all.filter(x => x.e <= min + 0.006).sort((p, q) => Math.abs(p.la - c0) - Math.abs(q.la - c0))[0];
+        if (pick.la <= lo && lo > -AIM_MAX) lo -= 20;
+        else if (pick.la >= hi && hi < AIM_MAX) hi += 20;
+        else break;
       }
-      const min = Math.min(...all.map(x => x.e));
-      results.push(all.filter(x => x.e <= min + 0.006).sort((p, q) => Math.abs(p.la) - Math.abs(q.la))[0]);
+      results.push(pick);
     }
     results.sort((a, b) => a.e - b.e);
-    return { kind: 'positional', best: results[0], byClub: results, club: results[0].club };
+    const best = safestOfTie(results);
+    return { kind: 'positional', best, byClub: results, club: best.club, safer: best !== results[0] };
+  }
+
+  /* Clubs that score within TIE strokes of each other are a tie: the model and the map are not that exact.
+     On a tie, take the club that finds water or out of bounds clearly less often. */
+  const TIE = 0.035, AIM_MAX = 100;
+  function safestOfTie(results) {
+    const top = results[0];
+    const safer = results.filter(x => x.e - top.e < TIE && x.pWet <= top.pWet - 0.03).sort((p, q) => p.pWet - q.pWet || p.e - q.e);
+    return safer[0] || top;
+  }
+
+  /* Yards from point p, along unit vector r (positive right), to the middle of the fairway there: the fairway
+     under p, else the nearest one within 70 yd. Null when none is mapped across that line. */
+  function fairwayMid(p, r, ctx) {
+    const offs = [], lies = [];
+    for (let o = -70; o <= 70; o += 2) { offs.push(o); lies.push(classify(add(p, mul(r, o * M)), ctx) === 'fairway'); }
+    const runs = []; let st = -1;
+    for (let i = 0; i <= lies.length; i++) {
+      if (i < lies.length && lies[i]) { if (st < 0) st = i; }
+      else if (st >= 0) { runs.push([offs[st], offs[i - 1]]); st = -1; }
+    }
+    if (!runs.length) return null;
+    const gap = rn => (rn[0] <= 0 && rn[1] >= 0 ? 0 : Math.min(Math.abs(rn[0]), Math.abs(rn[1])));
+    const rn = runs.sort((a, b) => gap(a) - gap(b))[0];
+    return (rn[0] + rn[1]) / 2;
   }
 
   /* fairway width and gap between trouble, sampled across the hole */
@@ -607,7 +647,7 @@
   const api = {
     YD, M, sub, add, mul, dist, unit, right, dot, bearing, makeProjector, parseOverpass, prepareCourse,
     holeContext, classify, expected, baselineYd, puttBaseline, plan, playsLike, clubFor, frontBack, pointAt, projectOnLine,
-    lineLength, lineDist, featDist, inFeature, centroid, fairwayProfile, widestWindow, greenNotes, dispersion
+    lineLength, lineDist, featDist, inFeature, centroid, fairwayProfile, widestWindow, greenNotes, dispersion, safestOfTie, fairwayMid, TIE
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CaddieEngine = api;
