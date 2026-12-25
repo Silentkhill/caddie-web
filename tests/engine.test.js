@@ -361,12 +361,11 @@ function edgePlan(fwLeft, fwRight) {
   return E.plan(h.tee, ctx, h, BAG, 8, null, null);
 }
 
-test('tee aim is given from the middle of the fairway, not the hole line', () => {
+test('tee finish is given from the middle of the fairway, not the hole line', () => {
   const r = edgePlan(-2, 34);
   assert.equal(r.kind, 'positional');
-  near(r.best.fwMid, 16 * YD, 3, 'fairway middle');
-  assert.ok(Math.abs(r.best.fa) <= 6, 'aim near the fairway middle, got ' + r.best.fa);
-  r.byClub.forEach(c => { if (c.fa != null) near(c.fa, Math.round(c.la - c.fwMid), 0, c.club.name); });
+  assert.ok(r.best.la > 10, 'aims right of the hole line, got ' + r.best.la);
+  assert.ok(Math.abs(r.best.fin) <= 6, 'finishes near the fairway middle, got ' + r.best.fin);
 });
 
 test('tee aim search reaches a fairway far from the hole line', () => {
@@ -400,4 +399,35 @@ test('tee shots count how often they end in the trees', () => {
   assert.ok(drv.pWoods > 0.3, 'driver reaches the trees, got ' + drv.pWoods);
   assert.notEqual(r.club.name, 'Driver');
   assert.ok(r.best.pWoods < drv.pWoods);
+});
+
+test('tee shot in a crosswind: finishes in the middle, aims off by the drift', () => {
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 457]], tags: { ref: '1', par: '5' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'fairway', ring: box(-18, 110, 18, 440) },
+    { t: 'green', ring: circle(0, 457, 15) }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  const r = E.plan(h.tee, ctx, h, BAG, 8, { wind: { kmh: 33, dir: E.bearing(h.tee, h.line[h.line.length - 1]) + 90 }, tempC: 21 }, null);
+  const B = r.best;
+  assert.ok(B.shiftYd < -20, 'wind from the right moves the ball left, got ' + B.shiftYd);
+  assert.ok(Math.abs(B.fin) <= 4, 'finishes in the middle, got ' + B.fin);
+  near(B.la, -B.shiftYd + B.fin, 4, 'aim is the finish plus the drift');
+});
+
+test('tee finish is measured square to the shot where the hole line bends', () => {
+  /* the hole line kinks 30 m left and back across the landing zone; the fairway runs straight */
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 215], [-30, 250], [0, 285], [0, 457]], tags: { ref: '1', par: '5' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'fairway', ring: box(-18, 110, 18, 440) },
+    { t: 'green', ring: circle(0, 457, 15) }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  const r = E.plan(h.tee, ctx, h, BAG, 8, null, null);
+  const B = r.best;
+  const trueOff = E.sub(B.F, h.tee)[0] * YD; /* the fairway middle is x = 0 */
+  near(B.fin, Math.round(trueOff), 3, 'finish against the true fairway middle');
+  assert.ok(Math.abs(B.fin) <= 6, 'finishes near the middle, got ' + B.fin);
 });
