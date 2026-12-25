@@ -383,3 +383,21 @@ test('on a tie, the caddie takes the club that finds trouble less often', () => 
   const D2 = { club: { name: 'Driver' }, e: 4.4, pWet: 0.02 }, W2 = { club: { name: '3 wood' }, e: 4.41, pWet: 0.01 };
   assert.equal(E.safestOfTie([D2, W2]), D2, 'a one point penalty difference does not change the pick');
 });
+
+test('tee shots count how often they end in the trees', () => {
+  const c = build([
+    { t: 'hole', line: [[0, 0], [0, 457]], tags: { ref: '1', par: '5' } },
+    { t: 'tee', ring: box(-5, -8, 5, 8) },
+    { t: 'fairway', ring: box(-20, 110, 20, 236) },
+    { t: 'fairway', ring: box(-20, 292, 20, 440) },
+    { t: 'woods', ring: box(-80, 238, 80, 290) },
+    { t: 'green', ring: circle(0, 457, 15) }
+  ]);
+  const h = c.holes[0], ctx = E.holeContext(c, h, null, 8);
+  assert.equal(ctx.woods.length, 1);
+  const r = E.plan(h.tee, ctx, h, BAG, 8, null, null);
+  const drv = r.byClub.find(x => x.club.name === 'Driver');
+  assert.ok(drv.pWoods > 0.3, 'driver reaches the trees, got ' + drv.pWoods);
+  assert.notEqual(r.club.name, 'Driver');
+  assert.ok(r.best.pWoods < drv.pWoods);
+});

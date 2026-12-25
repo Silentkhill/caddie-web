@@ -845,11 +845,28 @@ function schedulePlan(h, O, oMode) {
         r.window = E.widestWindow(r.profile, drv);
       }
       r.ctx = ctx;
+      r.O = O;
       planRes = r;
     } catch (err) { planRes = { kind: 'error', msg: err.message }; }
     drawMap(h, O, oMode);
     renderCaddie(O);
   }, 60);
+}
+/* where a tee shot finishes on average: its aim point moved by wind drift and the golfer's lean */
+function landing(B, O) {
+  const dir = E.unit(E.sub(B.A, O)), shift = ((B.pl && B.pl.drift) || 0) + (B.biasYd || 0);
+  return E.add(B.A, E.mul(E.right(dir), shift * M));
+}
+/* one sentence on why the better tee club scores better: the trouble the other finds more often, or distance */
+function whyClub(top, other, leaves) {
+  const pct = v => Math.round(v * 100) + '%';
+  const cats = [['finds water or out of bounds', c => c.pWet], ['ends in the trees', c => c.pWoods || 0], ['ends in a bunker', c => c.pSand], ['misses the fairway', c => 1 - c.pFair]];
+  let bestCat = null, gap = 0.05;
+  cats.forEach(([verb, f]) => { const g = f(other) - f(top); if (g >= gap) { gap = g; bestCat = [verb, f]; } });
+  if (bestCat) return other.club.name + ' ' + bestCat[0] + ' more often: ' + pct(bestCat[1](other)) + ' against ' + pct(bestCat[1](top)) + '.';
+  const a = leaves(top), b = leaves(other);
+  if (b - a >= 10) return other.club.name + ' leaves ' + b + ' yd in.';
+  return '';
 }
 /* why the aim point is off the flag: wind drift or the golfer's lean, 5 yd or more */
 function shiftNote(B) {
@@ -952,8 +969,8 @@ function renderCaddie(O) {
     clubEl.innerHTML = esc(r.club.name) + '<small>to ' + Math.round(B.phys) + '</small>';
     const line = B.fa != null ? (Math.abs(B.fa) < 3 ? 'Middle of the fairway.' : Math.abs(B.fa) + ' yd ' + (B.fa < 0 ? 'left' : 'right') + ' of fairway middle.')
       : Math.abs(B.la) < 3 ? 'Along the hole line.' : Math.abs(B.la) + ' yd ' + (B.la < 0 ? 'left' : 'right') + ' of the hole line.';
-    let note = '';
-    if (r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest ' + r.window.from + ' to ' + r.window.to + ' yd';
+    let note = shiftNote(B);
+    if (!note && r.window) note = r.window.uniform ? 'Fairway ' + Math.round(r.window.w) + ' yd wide' : 'Widest ' + r.window.from + ' to ' + r.window.to + ' yd';
     two(line, note);
   }
   dockToast();
@@ -988,17 +1005,25 @@ $('#cadMain').onclick = () => {
     /* the recommended club first (on a tie it can be the safer one, not the lowest score), then the rest by score */
     const top = B, ranked = [top].concat(r.byClub.filter(c => c !== top).sort((p, q) => p.e - q.e)), next = ranked[1];
     const pct = v => Math.round(v * 100) + '%';
-    let plan = 'Leaves about ' + Math.round(E.dist(B.A, pinOf()) * YD) + ' yd in.';
+    const leaves = c => Math.round(E.dist(landing(c, r.O), pinOf()) * YD);
+    let plan = 'Leaves about ' + leaves(B) + ' yd in.';
     if (r.safer) plan += ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here. ' + top.club.name + ' finds water or out of bounds less often: ' + pct(top.pWet) + ' against ' + pct(next.pWet) + '.';
     else if (next) {
       const d = next.e - top.e;
-      plan += d < E.TIE ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves ' + savesText(d) + ' over ' + next.club.name + '.';
+      plan += d < E.TIE ? ' ' + top.club.name + ' and ' + next.club.name + ' score about the same from here.' : ' ' + top.club.name + ' saves ' + savesText(d) + ' over ' + next.club.name + '. ' + whyClub(top, next, leaves);
     }
-    html += '<dt>Plan</dt><dd>' + esc(plan) + '</dd>';
+    html += '<dt>Plan</dt><dd>' + esc(plan.trim()) + '</dd>';
+    const shift = Math.round(((B.pl && B.pl.drift) || 0) + (B.biasYd || 0));
+    if (Math.abs(shift) >= 3) {
+      const w = (B.pl && B.pl.drift) || 0, b = B.biasYd || 0, who = Math.abs(w) >= 2 && Math.abs(b) >= 2 ? 'The wind and your lean move' : Math.abs(w) >= Math.abs(b) ? 'The wind moves' : 'Your lean moves';
+      const side = v => Math.abs(v) < 3 ? 'in the middle of the fairway' : Math.abs(v) + ' yd ' + (v < 0 ? 'left' : 'right') + ' of the fairway middle';
+      html += '<dt>Aim</dt><dd>' + (B.fa != null ? 'Aim ' + side(B.fa) + '. ' : '') + who + ' the ball about ' + Math.abs(shift) + ' yd ' + (shift < 0 ? 'left' : 'right')
+        + (B.fa != null ? ', so it finishes ' + side(B.fa + shift) : '') + '. The ring on the map shows where it finishes.</dd>';
+    }
     const vsBest = (c, i) => (i === 0 ? 'Best' : c.e - top.e < E.TIE ? 'Same' : extraText(c.e - top.e));
     const aimCell = c => c.fa != null ? (Math.abs(c.fa) < 3 ? 'middle' : Math.abs(c.fa) + (c.fa < 0 ? ' L' : ' R')) : (Math.abs(c.la) < 3 ? 'line' : Math.abs(c.la) + (c.la < 0 ? ' L' : ' R'));
     html += '<dt>Club by club</dt><dd><table><tr><th>Club</th><th>Aim</th><th>Fairway</th><th>Penalty</th><th>Vs best</th></tr>' + ranked.map((c, i) => '<tr><td>' + esc(c.club.name) + '</td><td>' + aimCell(c) + '</td><td>' + pct(c.pFair) + '</td><td>' + pct(c.pWet) + '</td><td>' + vsBest(c, i) + '</td></tr>').join('') + '</table>'
-      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">Aim is yards left or right of the middle of the fairway where the ball lands, or of the hole line where no fairway is mapped there. Fairway is the share of shots that finish on it. Penalty is the share in water or out of bounds. +1 in 20 means about one extra shot every 20 times you play that club from here, +1 shot means a whole shot more every time.</p>' : '') + '</dd>';
+      + (ranked.length > 1 ? '<p style="font-size:var(--fs-small);color:var(--muted);margin:var(--space-2) 0 0">Aim is where to aim, in yards left or right of the middle of the fairway where the ball lands (of the hole line where no fairway is mapped there). It allows for wind and your lean. Fairway is the share of shots that finish on it. Penalty is the share in water or out of bounds. +1 in 20 means about one extra shot every 20 times you play that club from here, +1 shot means a whole shot more every time.</p>' : '') + '</dd>';
     if (r.profile) {
       const drv = settings.bag.reduce((m, c) => Math.max(m, c.carry + c.roll), 0);
       const at = r.profile.reduce((m, p) => (Math.abs(p.s - drv) < Math.abs(m.s - drv) ? p : m), r.profile[0]);
